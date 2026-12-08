@@ -12,6 +12,8 @@ namespace TurnBasedTactics.Strategy
         [Header("Referensi")]
         [Tooltip("Registry kelas yang bisa direkrut + unit alien dasar.")]
         public UnitRegistry unitRegistry;
+        [Tooltip("Daftar fasilitas markas & riset.")]
+        public StrategyCatalog catalog;
 
         [Header("Peta")]
         [Tooltip("Ukuran peta (x = lebar, y = tinggi) dalam unit.")]
@@ -62,6 +64,11 @@ namespace TurnBasedTactics.Strategy
         [Range(4, 16)] public int startingSoldiers = 8;
         [Range(1, 6)] public int maxSquadSize = 4;
         public int xpPerLevel = 100;
+        [Tooltip("Kapasitas barak tanpa fasilitas Barak.")]
+        public int baseRosterCapacity = 10;
+        public ResourceWallet recruitCost = new ResourceWallet(30, 0, 40);
+        [Tooltip("XP prajurit yang mundur (Retreat).")]
+        public int xpRetreat = 5;
 
         [Header("Dropship")]
         [Tooltip("Kecepatan dropship (unit peta per jam dunia).")]

@@ -19,6 +19,10 @@ namespace TurnBasedTactics.Strategy
         public int enemyBaseCount = 3;
         public int enemyClassCount = 2;
         public int seed;
+
+        /// <summary>Item tambahan per prajurit dari riset (granat / medkit).</summary>
+        public int bonusGrenades;
+        public int bonusMedkits;
     }
 
     /// <summary>Laporan satu prajurit setelah misi.</summary>

@@ -65,6 +65,12 @@ namespace TurnBasedTactics.Strategy
             rules.OnEvolutionChanged += _ => OnStateChanged?.Invoke();
             rules.OnSoldierRecovered += _ => OnStateChanged?.Invoke();
             rules.OnResourcesChanged += () => OnStateChanged?.Invoke();
+            rules.OnProgressCompleted += message =>
+            {
+                SetSpeed(TimeSpeed.Paused);
+                OnNotice?.Invoke(message);
+                OnStateChanged?.Invoke();
+            };
 
             // --- Kembali dari Battle: proses hasil misi sekali, lalu simpan.
             if (data.hasMissionResult)
@@ -265,9 +271,9 @@ namespace TurnBasedTactics.Strategy
                 return soldier == null || !soldier.IsAvailable;
             });
 
-            for (int level = 10; level >= 1 && selectedSquad.Count < config.maxSquadSize; level--)
+            for (int level = 10; level >= 1 && selectedSquad.Count < rules.MaxSquadSize; level--)
             {
-                for (int i = 0; i < data.roster.Count && selectedSquad.Count < config.maxSquadSize; i++)
+                for (int i = 0; i < data.roster.Count && selectedSquad.Count < rules.MaxSquadSize; i++)
                 {
                     SoldierRecord soldier = data.roster[i];
                     if (soldier.IsAvailable && soldier.level == level && !selectedSquad.Contains(soldier.id))
@@ -298,9 +304,9 @@ namespace TurnBasedTactics.Strategy
                 return $"{soldier.displayName} masih dirawat ({Mathf.CeilToInt(soldier.recoveryHours)} jam).";
             }
 
-            if (selectedSquad.Count >= config.maxSquadSize)
+            if (selectedSquad.Count >= rules.MaxSquadSize)
             {
-                return $"Squad maksimal {config.maxSquadSize} prajurit.";
+                return $"Squad maksimal {rules.MaxSquadSize} prajurit.";
             }
 
             selectedSquad.Add(soldierId);
@@ -378,7 +384,7 @@ namespace TurnBasedTactics.Strategy
                 return "Pilih minimal 1 prajurit (SQUAD).";
             }
 
-            data.pendingMission = MissionResolver.BuildRequest(data, config, node, mission.Value, selectedSquad);
+            data.pendingMission = MissionResolver.BuildRequest(data, config, rules, node, mission.Value, selectedSquad);
             data.hasPendingMission = true;
             data.hasMissionResult = false;
             data.timeSpeed = TimeSpeed.Paused;
@@ -389,6 +395,45 @@ namespace TurnBasedTactics.Strategy
             GameSession.Save();
             SceneManager.LoadScene(battleSceneName);
             return null;
+        }
+
+        // ------------------------------------------------------------------
+        // Markas, riset, rekrut
+        // ------------------------------------------------------------------
+
+        public string BuildFacility(FacilityDefinition facility)
+        {
+            string error = rules.Base.TryBuild(facility);
+            AfterSpend(error);
+            return error;
+        }
+
+        public string StartResearch(ResearchDefinition research)
+        {
+            string error = rules.Research.TryStart(research);
+            AfterSpend(error);
+            return error;
+        }
+
+        public string Recruit()
+        {
+            string error = rules.Roster.TryRecruit(rules.Modifiers, out SoldierRecord recruit);
+            AfterSpend(error);
+            if (error == null)
+            {
+                RebuildDefaultSquad();
+            }
+
+            return error;
+        }
+
+        private void AfterSpend(string error)
+        {
+            if (error == null)
+            {
+                GameSession.Save();
+                OnStateChanged?.Invoke();
+            }
         }
 
         /// <summary>Debug/Editor: paksa serangan ke Haven acak yang masih aman (untuk play-test timer darurat).</summary>

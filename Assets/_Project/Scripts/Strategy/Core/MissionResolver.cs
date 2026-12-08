@@ -35,7 +35,7 @@ namespace TurnBasedTactics.Strategy
             }
         }
 
-        public static MissionRequest BuildRequest(GameSessionData data, GeoscapeConfig config, WorldNodeState node, MissionType type, List<int> squad)
+        public static MissionRequest BuildRequest(GameSessionData data, GeoscapeConfig config, GeoscapeRules rules, WorldNodeState node, MissionType type, List<int> squad)
         {
             int evolution = data.alienEvolutionLevel;
             int classCount = config.enemyClassBase + evolution / Mathf.Max(1, config.evolutionPerExtraClass);
@@ -59,7 +59,9 @@ namespace TurnBasedTactics.Strategy
                 enemyEvolutionLevel = evolution,
                 enemyBaseCount = Mathf.Max(0, baseCount),
                 enemyClassCount = Mathf.Max(0, classCount),
-                seed = data.seed ^ Mathf.FloorToInt(data.worldHours * 31f)
+                seed = data.seed ^ Mathf.FloorToInt(data.worldHours * 31f),
+                bonusGrenades = rules.Modifiers.GetInt(StrategyEffect.ExtraGrenades),
+                bonusMedkits = rules.Modifiers.GetInt(StrategyEffect.ExtraMedkits)
             };
         }
 
@@ -68,10 +70,11 @@ namespace TurnBasedTactics.Strategy
         {
             StringBuilder summary = new StringBuilder(256);
             bool victory = result.outcome == MissionOutcome.Victory;
+            bool retreat = result.outcome == MissionOutcome.Retreat;
             WorldNodeState node = data.FindNode(result.nodeId);
             System.Random random = new System.Random(data.seed ^ Mathf.FloorToInt(data.worldHours * 7f) ^ result.turns);
 
-            summary.Append(GetMissionName(result.missionType)).Append(victory ? " BERHASIL" : " GAGAL");
+            summary.Append(GetMissionName(result.missionType)).Append(victory ? " BERHASIL" : retreat ? " — SQUAD MUNDUR" : " GAGAL");
             if (node != null)
             {
                 summary.Append(" di ").Append(node.displayName);
@@ -83,7 +86,9 @@ namespace TurnBasedTactics.Strategy
             if (victory)
             {
                 data.missionsWon++;
-                ResourceWallet reward = config.GetReward(result.missionType);
+                ResourceWallet reward = config.GetReward(result.missionType).Clone();
+                float bonus = 1f + rules.Modifiers.Get(StrategyEffect.MissionReward);
+                reward = new ResourceWallet(Mathf.RoundToInt(reward.materials * bonus), Mathf.RoundToInt(reward.tech * bonus), Mathf.RoundToInt(reward.food * bonus));
                 data.resources.Add(reward);
                 summary.Append("Hadiah: ").Append(reward).Append('\n');
 
@@ -108,14 +113,16 @@ namespace TurnBasedTactics.Strategy
             else
             {
                 data.missionsLost++;
-                if (node != null && result.missionType == MissionType.HavenDefense && node.underAttack)
+
+                // Mundur: Haven belum jatuh (timer darurat tetap berjalan, bisa dicoba lagi).
+                if (!retreat && node != null && result.missionType == MissionType.HavenDefense && node.underAttack)
                 {
                     rules.DestroyHaven(node);
                 }
             }
 
             // --- Prajurit
-            int xpBase = victory ? config.xpVictory : config.xpDefeat;
+            int xpBase = victory ? config.xpVictory : retreat ? config.xpRetreat : config.xpDefeat;
             for (int i = 0; i < result.soldiers.Count; i++)
             {
                 SoldierMissionReport report = result.soldiers[i];

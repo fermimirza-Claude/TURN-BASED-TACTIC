@@ -132,6 +132,11 @@ namespace TurnBasedTactics.Strategy
             {
                 RefreshSquadPanel();
             }
+
+            if (listPanel.activeSelf)
+            {
+                RefreshListPanel();
+            }
         }
 
         private static int CountAlive(GameSessionData data)
@@ -249,7 +254,7 @@ namespace TurnBasedTactics.Strategy
         {
             GameSessionData data = manager.Data;
             UnitRegistry registry = manager.Config.unitRegistry;
-            squadHeader.text = $"SQUAD  {manager.SelectedSquad.Count}/{manager.Config.maxSquadSize}  (tap untuk pilih)";
+            squadHeader.text = $"SQUAD  {manager.SelectedSquad.Count}/{manager.Rules.MaxSquadSize}  (tap untuk pilih)";
             int slot = 0;
             for (int i = 0; i < data.roster.Count && slot < MaxRosterEntries; i++)
             {
@@ -400,7 +405,9 @@ namespace TurnBasedTactics.Strategy
                 RefreshSquadPanel();
             });
             Button research = Button("ResearchButton", safeArea, Vector2.zero, Vector2.zero, new Vector2(400f, 90f), new Vector2(240f, 140f), ButtonColor, "RISET", 38, out _);
-            research.onClick.AddListener(() => ShowToast("Riset & markas dibuka di bagian berikutnya Tahap 11."));
+            research.onClick.AddListener(() => OpenList(ListMode.Research));
+            Button baseButton = Button("BaseButton", safeArea, Vector2.zero, Vector2.zero, new Vector2(140f, 250f), new Vector2(240f, 100f), ButtonColor, "MARKAS", 34, out _);
+            baseButton.onClick.AddListener(() => OpenList(ListMode.Base));
 
             // --- Bawah tengah: info node
             RectTransform node = Panel("NodePanel", safeArea, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(40f, 20f), new Vector2(820f, 230f), PanelColor);
@@ -419,6 +426,7 @@ namespace TurnBasedTactics.Strategy
 #endif
 
             BuildSquadPanel();
+            BuildListPanel();
             BuildNoticePanel();
 
             // --- Toast
@@ -454,6 +462,113 @@ namespace TurnBasedTactics.Strategy
                 RefreshNodePanel();
             });
             squadPanel.SetActive(false);
+        }
+
+        // ------------------------------------------------------------------
+        // Panel daftar: MARKAS (fasilitas + rekrut) dan RISET
+        // ------------------------------------------------------------------
+
+        private enum ListMode
+        {
+            Base,
+            Research
+        }
+
+        private const int MaxListRows = 9;
+        private GameObject listPanel;
+        private Text listHeader;
+        private readonly Button[] listButtons = new Button[MaxListRows];
+        private readonly Text[] listTexts = new Text[MaxListRows];
+        private ListMode listMode;
+
+        private void OpenList(ListMode mode)
+        {
+            listMode = mode;
+            listPanel.SetActive(true);
+            RefreshListPanel();
+        }
+
+        private void BuildListPanel()
+        {
+            RectTransform dim = Panel("ListPanel", safeArea, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero, new Color(0f, 0f, 0f, 0.82f));
+            listPanel = dim.gameObject;
+            listHeader = Label("Header", dim, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -20f), new Vector2(1500f, 90f), 32, TextAnchor.MiddleCenter);
+            for (int i = 0; i < MaxListRows; i++)
+            {
+                listButtons[i] = Button($"Row{i}", dim, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-120f, -150f - i * 92f), new Vector2(1300f, 84f), ButtonColor, string.Empty, 24, out listTexts[i]);
+                listTexts[i].alignment = TextAnchor.MiddleLeft;
+            }
+
+            Button close = Button("Close", dim, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-220f, 100f), new Vector2(400f, 140f), AccentOrange, "TUTUP", 38, out _);
+            close.onClick.AddListener(() => listPanel.SetActive(false));
+            listPanel.SetActive(false);
+        }
+
+        private void RefreshListPanel()
+        {
+            StrategyCatalog catalog = manager.Config.catalog;
+            GeoscapeRules rules = manager.Rules;
+            int row = 0;
+            if (listMode == ListMode.Base)
+            {
+                FacilityState construction = rules.Base.GetConstruction();
+                listHeader.text = "MARKAS  ·  " + (construction != null
+                    ? $"Sedang dibangun: {catalog.FindFacility(construction.key)?.displayName} ({Mathf.CeilToInt(construction.buildHoursLeft)} jam)"
+                    : "Tidak ada pembangunan. Tap fasilitas untuk membangun / naik level.");
+
+                SetRow(row++, $"<b>REKRUT PRAJURIT</b>  ·  biaya {manager.Config.recruitCost}  ·  roster {manager.Data.CountAliveSoldiers()}/{rules.Roster.GetCapacity(rules.Modifiers)}",
+                    true, () => manager.Recruit());
+
+                for (int i = 0; catalog != null && i < catalog.facilities.Length && row < MaxListRows; i++)
+                {
+                    FacilityDefinition facility = catalog.facilities[i];
+                    int level = rules.Base.GetLevel(facility);
+                    bool maxed = level >= facility.maxLevel;
+                    string state = maxed ? "<color=#9be59b>MAKS</color>"
+                        : $"bangun Lv{level + 1}: {facility.GetCost(level)} · {Mathf.CeilToInt(facility.GetBuildHours(level))} jam";
+                    SetRow(row++, $"<b>{facility.displayName}</b> Lv{level}/{facility.maxLevel}  ·  {state}\n<size=20>{facility.description}</size>",
+                        !maxed, () => manager.BuildFacility(facility));
+                }
+            }
+            else
+            {
+                ResearchDefinition active = rules.Research.Active;
+                listHeader.text = "RISET  ·  " + (active != null
+                    ? $"Aktif: {active.displayName} ({Mathf.CeilToInt(manager.Data.activeResearchHoursLeft)} jam)"
+                    : $"Tidak ada riset aktif. Tech: {manager.Data.resources.tech}");
+
+                for (int i = 0; catalog != null && i < catalog.research.Length && row < MaxListRows; i++)
+                {
+                    ResearchDefinition research = catalog.research[i];
+                    bool done = rules.Research.IsCompleted(research);
+                    bool available = rules.Research.IsAvailable(research);
+                    string state = done ? "<color=#9be59b>SELESAI</color>"
+                        : research == active ? "<color=#9fd3ff>BERJALAN</color>"
+                        : available ? $"{research.techCost} Tech · {Mathf.CeilToInt(research.hours)} jam"
+                        : $"<color=#ff8866>butuh {research.prerequisite.displayName}</color>";
+                    SetRow(row++, $"<b>{research.displayName}</b>  ·  {state}\n<size=20>{research.description}</size>",
+                        available && research != active, () => manager.StartResearch(research));
+                }
+            }
+
+            for (; row < MaxListRows; row++)
+            {
+                listButtons[row].gameObject.SetActive(false);
+            }
+        }
+
+        private void SetRow(int row, string text, bool interactable, System.Func<string> action)
+        {
+            listButtons[row].gameObject.SetActive(true);
+            listTexts[row].text = text;
+            listButtons[row].image.color = interactable ? ButtonColor : new Color(0.12f, 0.15f, 0.18f, 1f);
+            listButtons[row].onClick.RemoveAllListeners();
+            listButtons[row].onClick.AddListener(() =>
+            {
+                string error = interactable ? action() : "Tidak tersedia.";
+                ShowToast(error ?? "OK!");
+                RefreshListPanel();
+            });
         }
 
         private void BuildNoticePanel()

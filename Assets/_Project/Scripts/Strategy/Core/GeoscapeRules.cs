@@ -21,6 +21,8 @@ namespace TurnBasedTactics.Strategy
         public event Action<int> OnEvolutionChanged;
         public event Action<SoldierRecord> OnSoldierRecovered;
         public event Action OnResourcesChanged;
+        /// <summary>Bangunan atau riset selesai (teks pemberitahuan).</summary>
+        public event Action<string> OnProgressCompleted;
 
         private readonly GameSessionData data;
         private readonly GeoscapeConfig config;
@@ -33,10 +35,38 @@ namespace TurnBasedTactics.Strategy
 
             // Seed dari seed kampanye + jam dunia: setelah load, urutan kejadian tetap bervariasi tapi reproducible.
             random = new System.Random(data.seed ^ Mathf.FloorToInt(data.worldHours * 13f));
+
+            Modifiers = new StrategyModifiers();
+            Base = new BaseManager(data, config.catalog);
+            Research = new ResearchSystem(data, config.catalog);
+            Roster = new RosterManager(data, config);
+            Base.OnFacilityCompleted += (facility, level) =>
+            {
+                RecalculateModifiers();
+                OnProgressCompleted?.Invoke($"{(facility != null ? facility.displayName : "Fasilitas")} Lv{level} selesai dibangun.\n{facility?.description}");
+            };
+            Research.OnResearchCompleted += research =>
+            {
+                RecalculateModifiers();
+                OnProgressCompleted?.Invoke($"Riset selesai: {(research != null ? research.displayName : "?")}\n{research?.description}");
+            };
+            RecalculateModifiers();
             RefreshMistCoverage();
         }
 
         public GameSessionData Data => data;
+        public StrategyModifiers Modifiers { get; }
+        public BaseManager Base { get; }
+        public ResearchSystem Research { get; }
+        public RosterManager Roster { get; }
+
+        public int MaxSquadSize => Mathf.Clamp(config.maxSquadSize + Modifiers.GetInt(StrategyEffect.SquadSize), 1, 6);
+        public float DropshipSpeed => config.dropshipSpeed * (1f + Modifiers.Get(StrategyEffect.DropshipSpeed));
+
+        public void RecalculateModifiers()
+        {
+            Modifiers.Recalculate(data, config.catalog);
+        }
 
         public bool IsDropshipMoving => data.dropshipTargetNodeId >= 0;
 
@@ -81,7 +111,7 @@ namespace TurnBasedTactics.Strategy
             }
 
             float distance = Vector2.Distance(new Vector2(data.dropshipX, data.dropshipY), node.Position);
-            return distance / Mathf.Max(0.01f, config.dropshipSpeed);
+            return distance / Mathf.Max(0.01f, DropshipSpeed);
         }
 
         /// <summary>Dropship sedang diam di node ini.</summary>
@@ -100,7 +130,9 @@ namespace TurnBasedTactics.Strategy
             int previousDay = data.Day;
             data.worldHours += hours;
 
-            UpdateRecovery(hours);
+            UpdateRecovery(hours * (1f + Modifiers.Get(StrategyEffect.RecoverySpeed)));
+            Base.Tick(hours);
+            Research.Tick(hours, Modifiers.Get(StrategyEffect.ResearchSpeed));
             UpdateMist(hours);
             UpdateAttacks(hours);
             UpdateDropship(hours);
@@ -232,11 +264,12 @@ namespace TurnBasedTactics.Strategy
                 return;
             }
 
+            float duration = config.attackDurationHours + Modifiers.Get(StrategyEffect.EmergencyHours);
             node.underAttack = true;
-            node.attackTotalHours = config.attackDurationHours;
-            node.attackHoursLeft = config.attackDurationHours;
+            node.attackTotalHours = duration;
+            node.attackHoursLeft = duration;
             node.lastAttackHour = data.worldHours;
-            data.Log($"DARURAT! {node.displayName} diserang alien ({config.attackDurationHours:0} jam).");
+            data.Log($"DARURAT! {node.displayName} diserang alien ({duration:0} jam).");
             OnAttackStarted?.Invoke(node);
         }
 
@@ -282,7 +315,7 @@ namespace TurnBasedTactics.Strategy
 
             // Gerak lurus dengan kecepatan konstan; MoveTowards tidak melewati target.
             Vector2 current = new Vector2(data.dropshipX, data.dropshipY);
-            Vector2 next = Vector2.MoveTowards(current, target.Position, config.dropshipSpeed * hours);
+            Vector2 next = Vector2.MoveTowards(current, target.Position, DropshipSpeed * hours);
             data.dropshipX = next.x;
             data.dropshipY = next.y;
 
@@ -332,7 +365,9 @@ namespace TurnBasedTactics.Strategy
             }
 
             data.resources.Add(config.baseDailyIncome);
-            data.resources.food += havens * config.foodPerHavenPerDay - soldiers * config.foodPerSoldierPerDay;
+            data.resources.materials += Modifiers.GetInt(StrategyEffect.DailyMaterials);
+            data.resources.tech += Modifiers.GetInt(StrategyEffect.DailyTech);
+            data.resources.food += havens * config.foodPerHavenPerDay - soldiers * config.foodPerSoldierPerDay + Modifiers.GetInt(StrategyEffect.DailyFood);
             if (data.resources.food < 0)
             {
                 data.resources.food = 0;

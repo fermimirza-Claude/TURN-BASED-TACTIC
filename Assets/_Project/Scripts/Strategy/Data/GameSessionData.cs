@@ -44,6 +44,12 @@ namespace TurnBasedTactics.Strategy
         public bool hasMissionResult;
         public MissionResult missionResult = new MissionResult();
 
+        // --- Markas & riset (Tahap 11 bagian 2)
+        public List<FacilityState> facilities = new List<FacilityState>();
+        public List<string> completedResearch = new List<string>();
+        public string activeResearch = string.Empty;
+        public float activeResearchHoursLeft;
+
         // --- Statistik
         public int havensLost;
         public int missionsWon;
@@ -51,6 +57,33 @@ namespace TurnBasedTactics.Strategy
         public List<string> eventLog = new List<string>();
 
         public int Day => 1 + (int)(worldHours / 24f);
+
+        public FacilityState FindFacility(string key)
+        {
+            for (int i = 0; i < facilities.Count; i++)
+            {
+                if (facilities[i].key == key)
+                {
+                    return facilities[i];
+                }
+            }
+
+            return null;
+        }
+
+        public int CountAliveSoldiers()
+        {
+            int count = 0;
+            for (int i = 0; i < roster.Count; i++)
+            {
+                if (!roster[i].isDead)
+                {
+                    count++;
+                }
+            }
+
+            return count;
+        }
         public int HourOfDay => (int)(worldHours % 24f);
 
         public WorldNodeState FindNode(int id)

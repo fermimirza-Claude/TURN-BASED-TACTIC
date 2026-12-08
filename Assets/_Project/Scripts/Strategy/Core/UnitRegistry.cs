@@ -21,7 +21,14 @@ namespace TurnBasedTactics.Strategy
         [Tooltip("Item yang dikurangi dari unit kelas di pihak musuh (knob balancing Tahap 10).")]
         [SerializeField] private ItemDefinition enemyClassRemovedItem;
 
+        [Tooltip("Item yang ditambahkan riset 'granat/medkit ekstra' ke tiap prajurit misi.")]
+        [SerializeField] private ItemDefinition bonusGrenade;
+        [SerializeField] private ItemDefinition bonusMedkit;
+
         private Dictionary<string, UnitDefinition> lookup;
+
+        public ItemDefinition BonusGrenade => bonusGrenade;
+        public ItemDefinition BonusMedkit => bonusMedkit;
 
         public IReadOnlyList<UnitDefinition> RecruitableClasses => recruitableClasses;
         public UnitDefinition AlienBaseUnit => alienBaseUnit;

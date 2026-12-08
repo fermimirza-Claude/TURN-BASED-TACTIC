@@ -100,6 +100,7 @@ namespace TurnBasedTactics.Strategy
                 TurnSystem.Instance.OnBattleEnded += HandleBattleEnded;
             }
 
+            BuildRetreatButton();
             if (hud != null)
             {
                 hud.ShowToast($"{MissionResolver.GetMissionName(request.missionType)} — {request.nodeName}");
@@ -232,6 +233,16 @@ namespace TurnBasedTactics.Strategy
                     unit.Limbs.SetStartingPartHitPoints(soldier.limbHitPoints);
                 }
 
+                if (request.bonusGrenades > 0 && registry.BonusGrenade != null)
+                {
+                    unit.Inventory.AddCharges(registry.BonusGrenade, request.bonusGrenades);
+                }
+
+                if (request.bonusMedkits > 0 && registry.BonusMedkit != null)
+                {
+                    unit.Inventory.AddCharges(registry.BonusMedkit, request.bonusMedkits);
+                }
+
                 soldierByUnit[unit] = soldier.id;
                 killsBySoldier[soldier.id] = 0;
                 composition.Append(spawned > 0 ? ", " : string.Empty).Append(soldier.displayName).Append('(').Append(unit.ClassName).Append(')');
@@ -314,7 +325,78 @@ namespace TurnBasedTactics.Strategy
         // Hasil misi
         // ------------------------------------------------------------------
 
+        // ------------------------------------------------------------------
+        // Retreat (mundur)
+        // ------------------------------------------------------------------
+
+        private UnityEngine.UI.Button retreatButton;
+        private float retreatArmedUntil;
+
+        /// <summary>
+        /// Tombol MUNDUR kecil di kanan atas (jauh dari zona jempol supaya tidak tertekan tak sengaja),
+        /// butuh tap 2x dalam 3 detik. Dibuat runtime karena hanya ada di misi Geoscape.
+        /// </summary>
+        private void BuildRetreatButton()
+        {
+            if (hud == null)
+            {
+                return;
+            }
+
+            GameObject go = new GameObject("RetreatButton", typeof(RectTransform)) { layer = 5 };
+            RectTransform rect = (RectTransform)go.transform;
+            rect.SetParent(hud.transform, false);
+            rect.anchorMin = rect.anchorMax = new Vector2(1f, 1f);
+            rect.pivot = new Vector2(1f, 1f);
+            rect.anchoredPosition = new Vector2(-30f, -30f);
+            rect.sizeDelta = new Vector2(200f, 80f);
+            UnityEngine.UI.Image image = go.AddComponent<UnityEngine.UI.Image>();
+            image.color = new Color(0.45f, 0.15f, 0.12f, 0.9f);
+            retreatButton = go.AddComponent<UnityEngine.UI.Button>();
+            retreatButton.targetGraphic = image;
+
+            GameObject labelObject = new GameObject("Label", typeof(RectTransform)) { layer = 5 };
+            RectTransform labelRect = (RectTransform)labelObject.transform;
+            labelRect.SetParent(rect, false);
+            labelRect.anchorMin = Vector2.zero;
+            labelRect.anchorMax = Vector2.one;
+            labelRect.offsetMin = labelRect.offsetMax = Vector2.zero;
+            UnityEngine.UI.Text label = labelObject.AddComponent<UnityEngine.UI.Text>();
+            label.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            label.fontSize = 30;
+            label.alignment = TextAnchor.MiddleCenter;
+            label.color = Color.white;
+            label.text = "MUNDUR";
+            label.raycastTarget = false;
+            retreatButton.onClick.AddListener(OnRetreatPressed);
+        }
+
+        private void OnRetreatPressed()
+        {
+            TurnSystem turns = TurnSystem.Instance;
+            if (resultWritten || turns == null || !turns.IsPlayerPhase)
+            {
+                hud?.ShowToast("Mundur hanya bisa di giliran pemain.");
+                return;
+            }
+
+            if (Time.unscaledTime > retreatArmedUntil)
+            {
+                retreatArmedUntil = Time.unscaledTime + 3f;
+                hud?.ShowToast("Tap MUNDUR sekali lagi: misi gagal, squad dievakuasi.");
+                return;
+            }
+
+            WriteResult(MissionOutcome.Retreat);
+            ReturnToGeoscape();
+        }
+
         private void HandleBattleEnded(bool playerWon)
+        {
+            WriteResult(playerWon ? MissionOutcome.Victory : MissionOutcome.Defeat);
+        }
+
+        private void WriteResult(MissionOutcome outcome)
         {
             if (resultWritten)
             {
@@ -322,11 +404,16 @@ namespace TurnBasedTactics.Strategy
             }
 
             resultWritten = true;
+            if (retreatButton != null)
+            {
+                retreatButton.gameObject.SetActive(false);
+            }
+
             MissionResult result = new MissionResult
             {
                 missionType = request.missionType,
                 nodeId = request.nodeId,
-                outcome = playerWon ? MissionOutcome.Victory : MissionOutcome.Defeat,
+                outcome = outcome,
                 turns = TurnSystem.Instance != null ? TurnSystem.Instance.TurnNumber : 0
             };
 
@@ -372,6 +459,12 @@ namespace TurnBasedTactics.Strategy
                 // dan bisa diganti total (RemoveAllListeners).
                 hud.ConfigureEndButton("KE PETA", ReturnToGeoscape);
                 hud.SetEndDetail(detail);
+            }
+
+            if (outcome == MissionOutcome.Retreat)
+            {
+                Debug.Log($"[Mission] Mundur: selamat {survivors}/{soldierByUnit.Count}.");
+                return;
             }
 
             Debug.Log($"[Mission] Selesai: {result.outcome}, selamat {survivors}/{soldierByUnit.Count}, kill {result.enemiesKilled}, giliran {result.turns}.");

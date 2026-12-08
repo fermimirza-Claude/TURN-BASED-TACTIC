@@ -428,4 +428,10 @@ Otomatis sekali, atau **Tools > Turn Based Tactics > Setup Tahap 11 (Geoscape)**
 ## Hasil play-test (Editor)
 Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit roster → menang giliran 5 (3/4 selamat, 4 kill) → kembali ke peta: hadiah 40M/10T/80F, 2 prajurit dirawat 23 & 39 jam, 1 gugur → pulih otomatis hari 2–3 → serangan alami hari 4 di Haven dalam Mist → dibiarkan → Haven jatuh hari 5, evolusi Lv 1. Save dimuat ulang benar setelah Stop/Play. **0 error, 0 warning.**
 
-Bagian berikutnya Tahap 11: BaseManager (fasilitas), ResearchSystem, RosterManager (rekrut), objektif khusus per tipe misi (warga sipil Haven, titik ekstraksi), dan Retreat.
+## Bagian 2: Markas, Riset, Rekrut, Mundur
+- `FacilityDefinition` / `ResearchDefinition` (ScriptableObject) berisi daftar `StrategyEffect` (+pulih, +Material/Tech/Food harian, +kecepatan riset, +ukuran squad, +kapasitas barak, +kecepatan dropship, +granat/medkit per prajurit, +jam darurat, +hadiah misi). `StrategyModifiers` menjumlah semua efek sekali saat bangunan/riset selesai, jadi konten baru cukup asset baru.
+- `BaseManager` (satu proyek bangunan sekaligus, 6 fasilitas: Klinik, Bengkel, Laboratorium, Kebun Hidroponik, Barak, Hangar), `ResearchSystem` (satu riset aktif, 7 riset, ada prasyarat), `RosterManager` (rekrut kelas acak, dibatasi kapasitas barak).
+- HUD: tombol **MARKAS** (bangun + rekrut) dan **RISET**. Selesai bangun/riset → pause + pemberitahuan.
+- Pertempuran misi: tombol **MUNDUR** (kanan atas, tap 2x) → misi gagal tanpa korban tambahan, Haven tetap diserang (timer jalan terus).
+- Setup aset: **Tools > Turn Based Tactics > Setup Tahap 11b (Markas & Riset)** (otomatis sekali).
+- Play-test: rekrut (roster 8/10), bangun Laboratorium, riset Medkit Lapangan selesai → di misi berikutnya tiap prajurit membawa MEDKIT x2; MUNDUR → kembali ke peta, Haven masih diserang. 0 error.
