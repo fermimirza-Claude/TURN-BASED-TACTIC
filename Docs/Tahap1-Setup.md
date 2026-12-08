@@ -435,3 +435,28 @@ Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit
 - Pertempuran misi: tombol **MUNDUR** (kanan atas, tap 2x) → misi gagal tanpa korban tambahan, Haven tetap diserang (timer jalan terus).
 - Setup aset: **Tools > Turn Based Tactics > Setup Tahap 11b (Markas & Riset)** (otomatis sekali).
 - Play-test: rekrut (roster 8/10), bangun Laboratorium, riset Medkit Lapangan selesai → di misi berikutnya tiap prajurit membawa MEDKIT x2; MUNDUR → kembali ke peta, Haven masih diserang. 0 error.
+
+---
+
+# Tahap 12 — AlienEvolutionManager (Alien Beradaptasi)
+
+## Cara kerja
+- `MissionBridge` merekam taktik pemain selama misi: rasio headshot (event `UnitLimbs.OnAnyPartHit`), jarak tembak (≥ 11 m = jauh), dan damage Explosive/Fire (`OnAnyUnitDamaged`). Hasilnya dikirim lewat `MissionResult.tactics`.
+- `AlienEvolutionManager` (plain C#) menyimpan profil taktik dengan EMA α = 0.4 (misi pertama = baseline), lalu menghitung *pressure* per taktik terhadap ambang (headshot 0.2, jauh 0.55, dekat 0.55, ledakan 0.15, api 0.08).
+- Setiap kali level evolusi naik, `GeoscapeRules` memanggil `ChooseMutation()`: mutasi yang meng-counter taktik paling dominan dan belum dimiliki → disimpan di `GameSessionData.alienMutations`.
+- Misi berikutnya membawa daftar mutasi (`MissionRequest.mutations`); `MissionBridge` menambahkan `MutationPassive` ke Crabman (armor per limb, resist tipe damage, status on-hit, biaya gerak) + marker visual kecil tanpa collider.
+
+## Mutasi bawaan (`ScriptableObjects/Strategy/Mutations`)
+| Asset | Counter | Efek |
+|---|---|---|
+| MU_HeadCarapace | Headshot | +armor kepala |
+| MU_AcidSpitter | Jarak jauh | serangan 50% memberi SE_Acid |
+| MU_LeapLegs | Jarak dekat | biaya gerak ×0.65 |
+| MU_BlastPlating | Ledakan | damage ledakan ×0.5, +3 armor |
+| MU_FireGland | Api | damage api ×0.3 |
+
+## Setup & tes
+- Menu **Tools › Turn Based Tactics › Setup Tahap 12 (Evolusi Alien)** — membuat aset mutasi, memasukkan ke StrategyCatalog, dan menyetel GeoscapeConfig (peluang serangan Mist 0.012/jam, maxEnemies 6).
+- Menu **Uji Evolusi Alien** — 5 profil taktik sintetis → `Logs/EvolutionTest.txt` (hasil: 5/5 mutasi tepat).
+- HUD Geoscape: baris tanggal menampilkan "· mutasi N"; panel Riset punya baris INTEL ALIEN.
+- Trade-off Android: pelacakan taktik hanya lewat event (tanpa polling di Update), mutasi = data SO sehingga menambah mutasi baru cukup membuat aset baru.

@@ -40,7 +40,7 @@ namespace TurnBasedTactics.Strategy
 
         [Header("Serangan ke Haven")]
         [Tooltip("Peluang per jam sebuah Haven DI DALAM Mist diserang.")]
-        [Range(0f, 1f)] public float attackChancePerHourInMist = 0.025f;
+        [Range(0f, 1f)] public float attackChancePerHourInMist = 0.012f;
         [Tooltip("Peluang per jam Haven DI LUAR Mist diserang (serangan nyasar, kecil).")]
         [Range(0f, 1f)] public float attackChancePerHourOutside = 0.002f;
         [Tooltip("Batas waktu darurat: Haven hancur bila tidak ditolong dalam waktu ini (jam).")]
@@ -98,6 +98,8 @@ namespace TurnBasedTactics.Strategy
         [Tooltip("Progres evolusi tambahan (fraksi level) setiap Haven hancur.")]
         public float evolutionPerHavenLost = 0.35f;
         [Range(0, 10)] public int maxEvolutionLevel = 6;
+        [Tooltip("Progres evolusi (fraksi level) setiap misi selesai: alien belajar dari pertempuran.")]
+        public float evolutionPerMission = 0.2f;
         [Tooltip("Jumlah Crabman dasar per tipe misi (sebelum evolusi).")]
         public int enemyBaseElimination = 3;
         public int enemyBaseHavenDefense = 3;
@@ -105,9 +107,9 @@ namespace TurnBasedTactics.Strategy
         public int enemyBaseNestAssault = 4;
         [Tooltip("Unit kelas musuh dasar; +1 tiap 'evolutionPerExtraClass' level evolusi.")]
         public int enemyClassBase = 2;
-        public int evolutionPerExtraClass = 2;
+        public int evolutionPerExtraClass = 3;
         [Tooltip("Batas total musuh (performa Android & ukuran peta 10x10).")]
-        public int maxEnemies = 7;
+        public int maxEnemies = 6;
 
         public ResourceWallet GetReward(MissionType type)
         {

@@ -34,6 +34,9 @@ namespace TurnBasedTactics.Units
 
         public event Action<UnitLimbs> OnLimbsChanged;
 
+        /// <summary>Satu bagian tubuh terkena serangan langsung (peluru/melee) setelah armor. Dipakai pelacak taktik Tahap 12.</summary>
+        public static event Action<UnitLimbs, BodyPartType, DamageInfo> OnAnyPartHit;
+
         private Unit unit;
         private BodyPlanDefinition plan;
         private BodyPart[] parts;
@@ -148,6 +151,16 @@ namespace TurnBasedTactics.Units
             }
         }
 
+        /// <summary>Tambah armor satu bagian (mutasi alien). Dipanggil setelah Awake.</summary>
+        public void AddArmor(BodyPartType type, int amount)
+        {
+            int index = (int)type;
+            if (hasPart[index] && amount > 0)
+            {
+                armor[index] += amount;
+            }
+        }
+
         /// <summary>Kikis armor satu bagian secara permanen (Armor Break, asam). Mengembalikan jumlah yang terkikis.</summary>
         public int ShredArmor(BodyPartType type, int amount)
         {
@@ -254,6 +267,7 @@ namespace TurnBasedTactics.Units
 
             int index = (int)type;
             int finalDamage = amount;
+            OnAnyPartHit?.Invoke(this, type, info);
 
             if (hasPart[index] && plan.TryGetStats(type, out BodyPartStats stats))
             {

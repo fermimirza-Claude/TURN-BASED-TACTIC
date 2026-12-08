@@ -40,6 +40,9 @@ namespace TurnBasedTactics.Strategy
             Base = new BaseManager(data, config.catalog);
             Research = new ResearchSystem(data, config.catalog);
             Roster = new RosterManager(data, config);
+            Evolution = new AlienEvolutionManager(data, config.catalog);
+            Evolution.OnMutationGained += (mutation, reason) =>
+                OnProgressCompleted?.Invoke($"ALIEN BERMUTASI: {mutation.DisplayName}\n{mutation.Description}\n({reason})");
             Base.OnFacilityCompleted += (facility, level) =>
             {
                 RecalculateModifiers();
@@ -59,6 +62,7 @@ namespace TurnBasedTactics.Strategy
         public BaseManager Base { get; }
         public ResearchSystem Research { get; }
         public RosterManager Roster { get; }
+        public AlienEvolutionManager Evolution { get; }
 
         public int MaxSquadSize => Mathf.Clamp(config.maxSquadSize + Modifiers.GetInt(StrategyEffect.SquadSize), 1, 6);
         public float DropshipSpeed => config.dropshipSpeed * (1f + Modifiers.Get(StrategyEffect.DropshipSpeed));
@@ -327,6 +331,9 @@ namespace TurnBasedTactics.Strategy
             }
         }
 
+        /// <summary>Tambah progres evolusi dari luar (mis. alien belajar dari tiap misi).</summary>
+        public void AddEvolutionProgress(float progress) => UpdateEvolution(progress);
+
         private void UpdateEvolution(float progress)
         {
             if (data.alienEvolutionLevel >= config.maxEvolutionLevel)
@@ -341,6 +348,7 @@ namespace TurnBasedTactics.Strategy
                 data.alienEvolutionLevel++;
                 data.Log($"Alien berevolusi ke level {data.alienEvolutionLevel}.");
                 OnEvolutionChanged?.Invoke(data.alienEvolutionLevel);
+                Evolution.ChooseMutation(); // tiap level evolusi = satu mutasi baru sesuai taktik pemain
             }
         }
 

@@ -61,7 +61,8 @@ namespace TurnBasedTactics.Strategy
                 enemyClassCount = Mathf.Max(0, classCount),
                 seed = data.seed ^ Mathf.FloorToInt(data.worldHours * 31f),
                 bonusGrenades = rules.Modifiers.GetInt(StrategyEffect.ExtraGrenades),
-                bonusMedkits = rules.Modifiers.GetInt(StrategyEffect.ExtraMedkits)
+                bonusMedkits = rules.Modifiers.GetInt(StrategyEffect.ExtraMedkits),
+                mutations = new List<string>(data.alienMutations)
             };
         }
 
@@ -179,6 +180,15 @@ namespace TurnBasedTactics.Strategy
                     summary.Append(soldier.displayName).Append(" naik ke level ").Append(soldier.level).Append('\n');
                 }
             }
+
+            // --- Evolusi adaptif: alien mempelajari taktik misi ini.
+            string profile = rules.Evolution.RecordMission(result.tactics);
+            if (!string.IsNullOrEmpty(profile))
+            {
+                summary.Append("Intel alien: ").Append(profile).Append('\n');
+            }
+
+            rules.AddEvolutionProgress(config.evolutionPerMission);
 
             // Dropship pulang ke markas setelah misi.
             WorldNodeState home = data.FindBase();

@@ -133,6 +133,32 @@ namespace TurnBasedTactics.Abilities
             }
         }
 
+        /// <summary>
+        /// Tambah pasif saat runtime (mutasi alien, perk). Panggil sebelum Start agar OnBattleStart pasif ikut berjalan.
+        /// </summary>
+        public void AddPassive(PassiveAbilityDefinition passive)
+        {
+            if (passive == null || passives.Contains(passive))
+            {
+                return;
+            }
+
+            passives.Add(passive);
+            ActiveAbilityDefinition[] granted = passive.GrantedAbilities;
+            for (int g = 0; g < granted.Length; g++)
+            {
+                if (granted[g] != null)
+                {
+                    actives.Add(new ActiveAbilitySlot(granted[g]));
+                }
+            }
+
+            if (battleStarted)
+            {
+                passive.OnBattleStart(this);
+            }
+        }
+
         private void OnEnable()
         {
             all.Add(this);

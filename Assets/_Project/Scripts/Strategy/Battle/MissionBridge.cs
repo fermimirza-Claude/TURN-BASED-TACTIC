@@ -80,12 +80,14 @@ namespace TurnBasedTactics.Strategy
         {
             Unit.OnAnyUnitDamaged += HandleAnyUnitDamaged;
             Unit.OnAnyUnitDied += HandleAnyUnitDied;
+            UnitLimbs.OnAnyPartHit += HandleAnyPartHit;
         }
 
         private void OnDisable()
         {
             Unit.OnAnyUnitDamaged -= HandleAnyUnitDamaged;
             Unit.OnAnyUnitDied -= HandleAnyUnitDied;
+            UnitLimbs.OnAnyPartHit -= HandleAnyPartHit;
         }
 
         private void Start()
@@ -262,7 +264,8 @@ namespace TurnBasedTactics.Strategy
             {
                 for (int i = 0; i < request.enemyBaseCount; i++)
                 {
-                    spawner.SpawnUnit(registry.AlienBaseUnit, true, $"{registry.AlienBaseUnit.DisplayName}_E{++enemyNumber}");
+                    Unit alien = spawner.SpawnUnit(registry.AlienBaseUnit, true, $"{registry.AlienBaseUnit.DisplayName}_E{++enemyNumber}");
+                    ApplyMutations(alien);
                 }
 
                 composition.Append(registry.AlienBaseUnit.DisplayName).Append(" x").Append(request.enemyBaseCount);
@@ -285,7 +288,61 @@ namespace TurnBasedTactics.Strategy
             }
 
             composition.Append(" | Evo ").Append(request.enemyEvolutionLevel);
+            if (request.mutations != null && request.mutations.Count > 0)
+            {
+                composition.Append(" | Mutasi: ").Append(string.Join(", ", request.mutations));
+            }
             return true;
+        }
+
+        /// <summary>Mutasi alien (Tahap 12) hanya untuk alien dasar (Crabman), bukan unit kelas manusia musuh.</summary>
+        private void ApplyMutations(Unit alien)
+        {
+            StrategyCatalog catalog = config.catalog;
+            if (alien == null || alien.Abilities == null || catalog == null || request.mutations == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < request.mutations.Count; i++)
+            {
+                MutationPassive mutation = catalog.FindMutation(request.mutations[i]);
+                if (mutation != null)
+                {
+                    alien.Abilities.AddPassive(mutation);
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Pelacakan taktik (Tahap 12)
+        // ------------------------------------------------------------------
+
+        private readonly TacticStats tactics = new TacticStats();
+
+        private void HandleAnyPartHit(UnitLimbs limbs, BodyPartType part, DamageInfo info)
+        {
+            Unit target = limbs.Unit;
+            if (!active || info.Attacker == null || !soldierByUnit.ContainsKey(info.Attacker) || target == null || !target.IsOriginallyEnemy)
+            {
+                return;
+            }
+
+            tactics.partHits++;
+            if (part == BodyPartType.Head)
+            {
+                tactics.headHits++;
+            }
+
+            float distance = Vector3.Distance(info.Attacker.transform.position, target.transform.position);
+            if (AlienEvolutionManager.IsLongRange(distance))
+            {
+                tactics.longRangeHits++;
+            }
+            else
+            {
+                tactics.shortRangeHits++;
+            }
         }
 
         // ------------------------------------------------------------------
@@ -297,6 +354,14 @@ namespace TurnBasedTactics.Strategy
             if (active && info.Attacker != null)
             {
                 lastAttacker[unit] = info.Attacker;
+
+                // Damage pemain ke musuh per tipe → rasio ledakan / api.
+                if (soldierByUnit.ContainsKey(info.Attacker) && unit.IsOriginallyEnemy)
+                {
+                    tactics.totalDamage += info.Amount;
+                    if (info.Type == DamageType.Explosive) tactics.explosiveDamage += info.Amount;
+                    else if (info.Type == DamageType.Fire) tactics.fireDamage += info.Amount;
+                }
             }
         }
 
@@ -414,7 +479,8 @@ namespace TurnBasedTactics.Strategy
                 missionType = request.missionType,
                 nodeId = request.nodeId,
                 outcome = outcome,
-                turns = TurnSystem.Instance != null ? TurnSystem.Instance.TurnNumber : 0
+                turns = TurnSystem.Instance != null ? TurnSystem.Instance.TurnNumber : 0,
+                tactics = tactics
             };
 
             int survivors = 0;
@@ -467,6 +533,8 @@ namespace TurnBasedTactics.Strategy
                 return;
             }
 
+            Debug.Log($"[Mission] Taktik: head {tactics.headHits}/{tactics.partHits}, jauh {tactics.longRangeHits}, dekat {tactics.shortRangeHits}, " +
+                      $"ledakan {tactics.explosiveDamage}, api {tactics.fireDamage}, total {tactics.totalDamage}.");
             Debug.Log($"[Mission] Selesai: {result.outcome}, selamat {survivors}/{soldierByUnit.Count}, kill {result.enemiesKilled}, giliran {result.turns}.");
         }
 

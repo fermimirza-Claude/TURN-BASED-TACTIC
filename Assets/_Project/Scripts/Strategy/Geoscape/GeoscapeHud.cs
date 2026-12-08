@@ -92,7 +92,7 @@ namespace TurnBasedTactics.Strategy
             if (hour != shownHour)
             {
                 shownHour = hour;
-                dateText.text = $"HARI {data.Day}  {data.HourOfDay:00}:00\nEvolusi alien Lv {data.alienEvolutionLevel}";
+                dateText.text = $"HARI {data.Day}  {data.HourOfDay:00}:00\nEvolusi alien Lv {data.alienEvolutionLevel} · mutasi {data.alienMutations.Count}";
                 RefreshEmergencies();
                 if (manager.SelectedNode != null)
                 {
@@ -532,6 +532,10 @@ namespace TurnBasedTactics.Strategy
             }
             else
             {
+                // Baris intel alien (tidak bisa ditekan): profil taktik pemain & mutasi aktif.
+                SetRow(row++, $"<b>INTEL ALIEN</b>  ·  mutasi: {rules.Evolution.DescribeMutations()}\n<size=20>Taktik kamu yang dipelajari alien: {AlienEvolutionManager.Describe(manager.Data.tacticProfile)}</size>",
+                    false, () => null);
+
                 ResearchDefinition active = rules.Research.Active;
                 listHeader.text = "RISET  ·  " + (active != null
                     ? $"Aktif: {active.displayName} ({Mathf.CeilToInt(manager.Data.activeResearchHoursLeft)} jam)"

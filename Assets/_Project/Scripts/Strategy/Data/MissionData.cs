@@ -23,6 +23,9 @@ namespace TurnBasedTactics.Strategy
         /// <summary>Item tambahan per prajurit dari riset (granat / medkit).</summary>
         public int bonusGrenades;
         public int bonusMedkits;
+
+        /// <summary>Key mutasi alien (MutationPassive.name) yang dipasang ke unit alien di misi ini.</summary>
+        public List<string> mutations = new List<string>();
     }
 
     /// <summary>Laporan satu prajurit setelah misi.</summary>
@@ -47,5 +50,6 @@ namespace TurnBasedTactics.Strategy
         public int turns;
         public int enemiesKilled;
         public List<SoldierMissionReport> soldiers = new List<SoldierMissionReport>();
+        public TacticStats tactics = new TacticStats();
     }
 }

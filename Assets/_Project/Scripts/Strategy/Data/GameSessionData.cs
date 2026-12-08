@@ -32,6 +32,10 @@ namespace TurnBasedTactics.Strategy
         public int alienEvolutionLevel;
         public float evolutionProgress;
 
+        // --- Evolusi adaptif (Tahap 12)
+        public TacticProfile tacticProfile = new TacticProfile();
+        public List<string> alienMutations = new List<string>();
+
         // --- Dropship
         public float dropshipX;
         public float dropshipY;
