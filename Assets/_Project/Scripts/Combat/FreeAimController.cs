@@ -158,9 +158,15 @@ namespace TurnBasedTactics.Combat
                 return false;
             }
 
-            if (!unit.CanSpendActionPoints(unit.Weapon.ActionPointCost))
+            if (unit.Abilities != null && !unit.Abilities.CanAttack)
             {
-                reason = "AP tidak cukup untuk menembak";
+                reason = "Panik: tidak bisa menembak";
+                return false;
+            }
+
+            if (!unit.CanSpendActionPoints(unit.ShotCost))
+            {
+                reason = $"AP tidak cukup untuk menembak ({unit.ShotCost} AP)";
                 return false;
             }
 
@@ -214,7 +220,7 @@ namespace TurnBasedTactics.Combat
 
         public void Fire()
         {
-            if (!isAiming || isFiring || !shooter.TrySpendActionPoints(weapon.ActionPointCost))
+            if (!isAiming || isFiring || !shooter.TrySpendActionPoints(shooter.ShotCost))
             {
                 return;
             }
@@ -532,7 +538,7 @@ namespace TurnBasedTactics.Combat
             ScreenInputBlocker.SetBlocker(this, new Rect(0f, 0f, Screen.width, 120f * scale));
 
             GUI.enabled = !isFiring;
-            if (GUI.Button(fireRect, $"TEMBAK\n({weapon.ActionPointCost} AP)", buttonStyle))
+            if (GUI.Button(fireRect, $"TEMBAK\n({shooter.ShotCost} AP)", buttonStyle))
             {
                 Fire();
             }

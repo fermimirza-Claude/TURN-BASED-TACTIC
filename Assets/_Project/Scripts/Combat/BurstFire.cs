@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using TurnBasedTactics.Abilities;
 using TurnBasedTactics.Data;
 using TurnBasedTactics.Units;
 using UnityEngine;
@@ -66,10 +67,18 @@ namespace TurnBasedTactics.Combat
             return eye + right * 0.3f + aimDirection * 0.7f;
         }
 
-        /// <summary>Spread efektif = spread senjata x debuff limb penembak (tangan/kepala hancur).</summary>
+        /// <summary>
+        /// Spread efektif = spread senjata x debuff limb penembak (tangan/kepala hancur)
+        /// x modifier kelas/status (Quick Aim, Master Marksman, ...).
+        /// </summary>
         public static float GetSpreadAngle(Unit shooter, WeaponDefinition weapon)
         {
             float multiplier = shooter != null && shooter.Limbs != null ? shooter.Limbs.SpreadMultiplier : 1f;
+            if (shooter != null && shooter.Abilities != null)
+            {
+                multiplier *= shooter.Abilities.GetSpreadMultiplier();
+            }
+
             return Mathf.Min(weapon.SpreadAngle * multiplier, MaxSpreadAngle);
         }
 
@@ -87,6 +96,10 @@ namespace TurnBasedTactics.Combat
             }
 
             int bullets = weapon.BulletsPerShot;
+            DamageInfo damage = new DamageInfo(weapon.DamagePerBullet, weapon.DamageType, shooter, muzzle, aimDirection);
+
+            // Menembak membuka penyamaran (Stealth) SETELAH burst: damage burst ini masih mendapat Sneak Attack.
+            UnitAbilities shooterAbilities = shooter != null ? shooter.Abilities : null;
             WaitForSeconds interval = new WaitForSeconds(weapon.TimeBetweenBullets);
 
             // Satu closure per burst (bukan per frame): menghitung peluru yang masih terbang dan yang kena target.
@@ -109,7 +122,7 @@ namespace TurnBasedTactics.Combat
                 result.Fired++;
 
                 ProjectilePool.Instance.Fire(muzzle, direction, weapon.ProjectileSpeed, weapon.MaxRange,
-                    weapon.DamagePerBullet, hitMask, shooter.transform, handleHit);
+                    damage, hitMask, shooter.transform, handleHit);
 
                 if (i < bullets - 1)
                 {
@@ -121,6 +134,15 @@ namespace TurnBasedTactics.Combat
             {
                 yield return null;
             }
+
+            // Status "sekali pakai" (Quick Aim, Armor Break, Stealth) habis setelah serangan ini.
+            if (shooterAbilities != null)
+            {
+                shooterAbilities.NotifyAttackPerformed();
+            }
+
+            // Reaksi yang dipicu burst ini (mis. Return Fire target) dijalankan berurutan sebelum giliran lanjut.
+            yield return CombatReactions.ResolvePending();
         }
     }
 }

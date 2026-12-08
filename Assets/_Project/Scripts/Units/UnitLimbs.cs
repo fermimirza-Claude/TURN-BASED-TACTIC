@@ -1,5 +1,7 @@
 using System;
 using System.Text;
+using TurnBasedTactics.Abilities;
+using TurnBasedTactics.Combat;
 using TurnBasedTactics.Core;
 using TurnBasedTactics.Data;
 using UnityEngine;
@@ -41,6 +43,9 @@ namespace TurnBasedTactics.Units
         private readonly int[] maxHitPoints = new int[BodyPartTypes.Count];
         private readonly bool[] hasPart = new bool[BodyPartTypes.Count];
 
+        // Armor per bagian (dasar body plan + bonus kelas). Bisa dikikis permanen oleh asam/shred.
+        private readonly int[] armor = new int[BodyPartTypes.Count];
+
         private string statusText = string.Empty;
         private bool subscribedToTurns;
 
@@ -59,6 +64,7 @@ namespace TurnBasedTactics.Units
             plan = unit.Definition != null ? unit.Definition.BodyPlan : null;
             parts = GetComponentsInChildren<BodyPart>(true);
 
+            UnitClassDefinition unitClass = unit.Definition != null ? unit.Definition.UnitClass : null;
             for (int i = 0; i < BodyPartTypes.Count; i++)
             {
                 if (plan != null && plan.TryGetStats((BodyPartType)i, out BodyPartStats stats))
@@ -66,6 +72,7 @@ namespace TurnBasedTactics.Units
                     hasPart[i] = true;
                     maxHitPoints[i] = stats.maxHitPoints;
                     hitPoints[i] = stats.maxHitPoints;
+                    armor[i] = stats.armor + (unitClass != null ? unitClass.Armor.Get((BodyPartType)i) : 0);
                 }
             }
         }
@@ -99,6 +106,74 @@ namespace TurnBasedTactics.Units
 
         /// <summary>Bagian tubuh hancur = HP-nya 0 (bagian yang tidak ada di denah tidak dianggap hancur).</summary>
         public bool IsDisabled(BodyPartType type) => hasPart[(int)type] && hitPoints[(int)type] <= 0;
+
+        /// <summary>Armor bagian tubuh saat ini (sudah termasuk kikisan).</summary>
+        public int GetArmor(BodyPartType type) => hasPart[(int)type] ? armor[(int)type] : 0;
+
+        /// <summary>Rata-rata armor semua bagian (untuk preview/AI).</summary>
+        public int AverageArmor
+        {
+            get
+            {
+                int total = 0;
+                int count = 0;
+                for (int i = 0; i < BodyPartTypes.Count; i++)
+                {
+                    if (hasPart[i])
+                    {
+                        total += armor[i];
+                        count++;
+                    }
+                }
+
+                return count > 0 ? total / count : 0;
+            }
+        }
+
+        /// <summary>Jumlah bagian tubuh yang hancur (Bloodlust, Field Repair, AI).</summary>
+        public int DisabledPartCount
+        {
+            get
+            {
+                int count = 0;
+                for (int i = 0; i < BodyPartTypes.Count; i++)
+                {
+                    if (hasPart[i] && hitPoints[i] <= 0)
+                    {
+                        count++;
+                    }
+                }
+
+                return count;
+            }
+        }
+
+        /// <summary>Kikis armor satu bagian secara permanen (Armor Break, asam). Mengembalikan jumlah yang terkikis.</summary>
+        public int ShredArmor(BodyPartType type, int amount)
+        {
+            int index = (int)type;
+            if (!hasPart[index] || amount <= 0 || armor[index] <= 0)
+            {
+                return 0;
+            }
+
+            int shred = Mathf.Min(amount, armor[index]);
+            armor[index] -= shred;
+            OnLimbsChanged?.Invoke(this);
+            return shred;
+        }
+
+        /// <summary>Kikis armor semua bagian (Shredder Round, asam). Mengembalikan total yang terkikis.</summary>
+        public int ShredAllArmor(int amount)
+        {
+            int total = 0;
+            for (int i = 0; i < BodyPartTypes.Count; i++)
+            {
+                total += ShredArmor((BodyPartType)i, amount);
+            }
+
+            return total;
+        }
 
         /// <summary>Jumlah tangan yang masih berfungsi (0-2).</summary>
         public int FunctionalArms =>
@@ -153,9 +228,26 @@ namespace TurnBasedTactics.Units
         /// Damage ke bagian tubuh tertentu. Pengali bagian (mis. headshot) diterapkan dulu,
         /// lalu damage yang sama diteruskan ke HP total unit.
         /// </summary>
-        public void ApplyDamage(BodyPartType type, int amount, Vector3 hitPoint, Vector3 hitDirection)
+        public void ApplyDamage(BodyPartType type, int amount, Vector3 hitPoint, Vector3 hitDirection) =>
+            ApplyDamage(type, new DamageInfo(amount, DamageType.Ballistic, null, hitPoint, hitDirection));
+
+        /// <summary>
+        /// Pipeline damage per bagian tubuh:
+        ///   1. DamageResolver: modifier penyerang & target (kelas/status) lalu armor bagian ini.
+        ///   2. Pengali bagian (headshot x1.5).
+        ///   3. HP bagian berkurang (bisa hancur → debuff), lalu HP total unit berkurang dengan angka yang sama.
+        /// Damage yang habis ditahan armor (0) tidak melukai apa pun.
+        /// </summary>
+        public void ApplyDamage(BodyPartType type, DamageInfo info)
         {
-            if (unit.IsDead || amount <= 0)
+            if (unit.IsDead)
+            {
+                return;
+            }
+
+            DamageResolver.Resolve(unit, ref info, type);
+            int amount = info.Amount;
+            if (amount <= 0)
             {
                 return;
             }
@@ -184,19 +276,40 @@ namespace TurnBasedTactics.Units
             }
 
             // Ke HP total (bisa membuat unit mati). Dipanggil terakhir karena unit bisa nonaktif setelahnya.
-            unit.TakeDamage(finalDamage, hitPoint, hitDirection);
+            info.Amount = finalDamage;
+            unit.ApplyResolvedDamage(info);
         }
 
         /// <summary>
         /// Damage ledakan: SEMUA bagian tubuh kena 'limbDamage' (tanpa pengali headshot), lalu HP total kena
         /// 'unitDamage' sekali. Beda dengan peluru yang hanya mengenai satu bagian.
         /// </summary>
-        public void ApplyBlastDamage(int unitDamage, int limbDamage, Vector3 center)
+        public void ApplyBlastDamage(int unitDamage, int limbDamage, Vector3 center) =>
+            ApplyBlastDamage(new DamageInfo(unitDamage, DamageType.Explosive, null, center, Vector3.down), limbDamage);
+
+        /// <summary>
+        /// Versi pipeline: modifier & armor BADAN diterapkan ke damage total (ledakan dari segala arah ditahan pelat badan),
+        /// damage per bagian diskalakan sama lalu dikurangi armor bagian masing-masing.
+        /// </summary>
+        public void ApplyBlastDamage(DamageInfo info, int limbDamage)
         {
-            if (unit.IsDead || unitDamage <= 0)
+            if (unit.IsDead || info.Amount <= 0)
             {
                 return;
             }
+
+            int rawAmount = info.Amount;
+            Vector3 center = info.Point;
+            DamageResolver.Resolve(unit, ref info, BodyPartType.Torso);
+            int unitDamage = info.Amount;
+            if (unitDamage <= 0)
+            {
+                return;
+            }
+
+            // Skala limb damage mengikuti modifier (mis. Marked x1.5), sebelum armor bagian.
+            float scale = rawAmount > 0 ? (float)(unitDamage + GetArmor(BodyPartType.Torso)) / rawAmount : 1f;
+            limbDamage = Mathf.RoundToInt(limbDamage * scale);
 
             if (plan != null && limbDamage > 0)
             {
@@ -208,8 +321,14 @@ namespace TurnBasedTactics.Units
                         continue;
                     }
 
-                    hitPoints[i] = Mathf.Max(0, hitPoints[i] - limbDamage);
-                    OnAnyLimbDamaged?.Invoke(this, (BodyPartType)i, limbDamage, hitPoints[i]);
+                    int partDamage = info.IgnoreArmor ? limbDamage : Mathf.Max(0, limbDamage - armor[i]);
+                    if (partDamage <= 0)
+                    {
+                        continue;
+                    }
+
+                    hitPoints[i] = Mathf.Max(0, hitPoints[i] - partDamage);
+                    OnAnyLimbDamaged?.Invoke(this, (BodyPartType)i, partDamage, hitPoints[i]);
                     if (hitPoints[i] == 0)
                     {
                         anyDisabled = true;
@@ -233,7 +352,37 @@ namespace TurnBasedTactics.Units
             }
 
             Vector3 direction = transform.position - center;
-            unit.TakeDamage(unitDamage, transform.position, direction.sqrMagnitude > 0.0001f ? direction.normalized : Vector3.up);
+            info.Point = transform.position;
+            info.Direction = direction.sqrMagnitude > 0.0001f ? direction.normalized : Vector3.up;
+            unit.ApplyResolvedDamage(info);
+        }
+
+        /// <summary>Pulihkan semua bagian yang hancur ke sebagian HP-nya (Field Repair). Mengembalikan jumlah bagian yang pulih.</summary>
+        public int RestoreDisabledParts(float fraction)
+        {
+            if (plan == null || unit.IsDead)
+            {
+                return 0;
+            }
+
+            int restored = 0;
+            for (int i = 0; i < BodyPartTypes.Count; i++)
+            {
+                if (hasPart[i] && hitPoints[i] <= 0)
+                {
+                    hitPoints[i] = Mathf.Max(1, Mathf.RoundToInt(maxHitPoints[i] * fraction));
+                    restored++;
+                }
+            }
+
+            if (restored > 0)
+            {
+                RecalculateModifiers();
+                OnLimbsChanged?.Invoke(this);
+                OnAnyLimbsHealed?.Invoke(this);
+            }
+
+            return restored;
         }
 
         /// <summary>
@@ -274,7 +423,7 @@ namespace TurnBasedTactics.Units
             if (!unit.IsDead && plan != null && IsDisabled(BodyPartType.Torso) && plan.BrokenTorsoBleedPerTurn > 0)
             {
                 Debug.Log($"[Limb] '{name}' berdarah (badan hancur): -{plan.BrokenTorsoBleedPerTurn} HP.");
-                unit.TakeDamage(plan.BrokenTorsoBleedPerTurn, transform.position, Vector3.down);
+                unit.TakeDamage(DamageInfo.Environmental(plan.BrokenTorsoBleedPerTurn, DamageType.Bleed, transform.position));
             }
         }
 
@@ -293,7 +442,7 @@ namespace TurnBasedTactics.Units
                 return;
             }
 
-            unit.MoveCostMultiplier = IsDisabled(BodyPartType.Legs) ? plan.BrokenLegsMoveCostMultiplier : 1f;
+            unit.LimbMoveCostMultiplier = IsDisabled(BodyPartType.Legs) ? plan.BrokenLegsMoveCostMultiplier : 1f;
 
             // Pengali spread dikalikan berantai: dua tangan hancur = 1.5 * 1.5 (walau saat itu tidak bisa menembak).
             float spread = 1f;

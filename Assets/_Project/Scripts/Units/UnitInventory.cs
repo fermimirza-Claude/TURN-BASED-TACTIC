@@ -75,6 +75,28 @@ namespace TurnBasedTactics.Units
             return false;
         }
 
+        /// <summary>Tambah charge item (Extra Pockets). Item baru membuat slot baru (hanya di awal pertempuran).</summary>
+        public void AddCharges(ItemDefinition item, int count)
+        {
+            if (item == null || count <= 0)
+            {
+                return;
+            }
+
+            int slot = items.IndexOf(item);
+            if (slot >= 0)
+            {
+                charges[slot] += count;
+            }
+            else
+            {
+                items.Add(item);
+                charges.Add(count);
+            }
+
+            OnAnyInventoryChanged?.Invoke(owner);
+        }
+
         public bool TryConsume(ItemDefinition item)
         {
             int slot = items.IndexOf(item);

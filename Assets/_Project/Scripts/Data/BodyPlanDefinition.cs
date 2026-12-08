@@ -15,11 +15,15 @@ namespace TurnBasedTactics.Data
         [Tooltip("Pengali damage peluru yang mengenai bagian ini (mis. kepala 1.5 = headshot lebih sakit).")]
         [Min(0f)] public float damageMultiplier;
 
-        public BodyPartStats(BodyPartType type, int maxHitPoints, float damageMultiplier)
+        [Tooltip("Armor dasar bagian ini: damage fisik per peluru dikurangi angka ini (kelas bisa menambah).")]
+        [Min(0)] public int armor;
+
+        public BodyPartStats(BodyPartType type, int maxHitPoints, float damageMultiplier, int armor = 0)
         {
             this.type = type;
             this.maxHitPoints = maxHitPoints;
             this.damageMultiplier = damageMultiplier;
+            this.armor = armor;
         }
     }
 

@@ -1,10 +1,12 @@
-using UnityEngine;
-
 namespace TurnBasedTactics.Combat
 {
-    /// <summary>Apa pun yang bisa menerima damage dari proyektil (unit, nanti juga tembok yang bisa hancur).</summary>
+    /// <summary>
+    /// Apa pun yang bisa menerima damage (unit, bagian tubuh, dinding Bulwark).
+    /// Menerima DamageInfo lengkap (jenis damage + penyerang) supaya kelas/skill bisa bereaksi
+    /// (Return Fire, Sneak Attack, Armor Break, dsb.) tanpa sistem penembak tahu detailnya.
+    /// </summary>
     public interface IDamageable
     {
-        void TakeDamage(int amount, Vector3 hitPoint, Vector3 hitDirection);
+        void TakeDamage(DamageInfo info);
     }
 }

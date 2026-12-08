@@ -109,11 +109,13 @@ namespace TurnBasedTactics.Actions
             Unit.OnAnyActionPointsChanged += HandleAnyActionPointsChanged;
             UnitLimbs.OnAnyLimbDisabled += HandleAnyLimbDisabled;
             Unit.OnAnyUnitDied += HandleAnyUnitDied;
+            Unit.OnAnyFactionChanged += HandleAnyFactionChanged;
             levelGrid.OnGridObjectChanged += HandleGridObjectChanged;
             if (TurnSystem.Instance != null)
             {
                 TurnSystem.Instance.OnTurnChanged += HandleTurnChanged;
                 TurnSystem.Instance.OnPhaseChanged += HandlePhaseChanged;
+                TurnSystem.Instance.OnPhaseStartResolved += HandlePhaseChanged;
             }
         }
 
@@ -127,6 +129,7 @@ namespace TurnBasedTactics.Actions
             Unit.OnAnyActionPointsChanged -= HandleAnyActionPointsChanged;
             UnitLimbs.OnAnyLimbDisabled -= HandleAnyLimbDisabled;
             Unit.OnAnyUnitDied -= HandleAnyUnitDied;
+            Unit.OnAnyFactionChanged -= HandleAnyFactionChanged;
 
             if (levelGrid != null)
             {
@@ -137,6 +140,7 @@ namespace TurnBasedTactics.Actions
             {
                 TurnSystem.Instance.OnTurnChanged -= HandleTurnChanged;
                 TurnSystem.Instance.OnPhaseChanged -= HandlePhaseChanged;
+                TurnSystem.Instance.OnPhaseStartResolved -= HandlePhaseChanged;
             }
 
             if (Instance == this)
@@ -153,7 +157,8 @@ namespace TurnBasedTactics.Actions
                 IReadOnlyList<Unit> units = Unit.AllUnits;
                 for (int i = 0; i < units.Count; i++)
                 {
-                    if (!units[i].IsEnemy)
+                    // Hanya prajurit pemain yang sudah terdaftar di grid (unit spawn runtime baru aktif setelah Start).
+                    if (IsCommandable(units[i]) && units[i].IsRegistered)
                     {
                         SelectUnit(units[i]);
                         break;
@@ -191,10 +196,16 @@ namespace TurnBasedTactics.Actions
             {
                 if (tappedUnit.IsEnemy)
                 {
+                    if (tappedUnit.Abilities != null && tappedUnit.Abilities.IsStealthed)
+                    {
+                        OnActionBlocked?.Invoke("Target tersembunyi (Stealth)");
+                        return;
+                    }
+
                     OnEnemyTapped?.Invoke(tappedUnit);
                     TryStartAim(tappedUnit);
                 }
-                else if (tappedUnit != selectedUnit)
+                else if (tappedUnit != selectedUnit && IsCommandable(tappedUnit))
                 {
                     SelectUnit(tappedUnit);
                 }
@@ -305,7 +316,7 @@ namespace TurnBasedTactics.Actions
             for (int step = 1; step <= units.Count; step++)
             {
                 Unit candidate = units[(start + step + units.Count) % units.Count];
-                if (!candidate.IsEnemy && !candidate.IsDead)
+                if (IsCommandable(candidate))
                 {
                     SelectUnit(candidate);
                     return;
@@ -546,7 +557,7 @@ namespace TurnBasedTactics.Actions
             var units = Unit.AllUnits;
             for (int i = 0; i < units.Count; i++)
             {
-                if (units[i] != unit && !units[i].IsEnemy && !units[i].IsDead)
+                if (units[i] != unit && IsCommandable(units[i]))
                 {
                     next = units[i];
                     break;
@@ -554,6 +565,18 @@ namespace TurnBasedTactics.Actions
             }
 
             SelectUnit(next);
+        }
+
+        /// <summary>Prajurit yang bisa diperintah pemain: faksi pemain (termasuk musuh yang di-Mind Control), bukan turret/decoy.</summary>
+        private static bool IsCommandable(Unit unit) => unit != null && !unit.IsEnemy && unit.IsSoldier;
+
+        /// <summary>Mind Control habis pada unit terpilih → pindah ke prajurit lain.</summary>
+        private void HandleAnyFactionChanged(Unit unit)
+        {
+            if (unit == selectedUnit && unit.IsEnemy && !isBusy)
+            {
+                HandleAnyUnitDied(unit);
+            }
         }
 
         private void HandleAnyActionPointsChanged(Unit unit)

@@ -124,9 +124,15 @@ namespace TurnBasedTactics.Combat
                 return false;
             }
 
-            if (!unit.CanSpendActionPoints(unit.Weapon.ActionPointCost))
+            if (unit.Abilities != null && !unit.Abilities.CanAttack)
             {
-                reason = $"Overwatch butuh {unit.Weapon.ActionPointCost} AP";
+                reason = "Panik: tidak bisa siaga";
+                return false;
+            }
+
+            if (!unit.CanSpendActionPoints(unit.ShotCost))
+            {
+                reason = $"Overwatch butuh {unit.ShotCost} AP";
                 return false;
             }
 
@@ -150,17 +156,51 @@ namespace TurnBasedTactics.Combat
             return true;
         }
 
+        /// <summary>Batalkan siaga (Shield Bash, Mind Control, objek pasang dibuang).</summary>
+        public void CancelOverwatch(Unit unit)
+        {
+            ClearOverwatch(unit);
+        }
+
+        /// <summary>
+        /// Picu reaksi Overwatch lawan terhadap 'target' yang muncul tanpa berjalan (Decoy dipasang).
+        /// Penjaga yang menembak kehilangan siaganya. report = jumlah penjaga yang bereaksi.
+        /// </summary>
+        public IEnumerator ProvokeReactions(Unit target, Action<int> report)
+        {
+            CollectTriggeredWatchers(target);
+            int count = triggeredWatchers.Count;
+            if (count > 0)
+            {
+                yield return ResolveReactions(target, false);
+            }
+
+            report?.Invoke(count);
+        }
+
         // ------------------------------------------------------------------
         // Reaksi
         // ------------------------------------------------------------------
 
         private void HandleUnitTileReached(Unit mover)
         {
-            if (mover.IsDead || watchers.Count == 0 || mover.IsMovementPaused)
+            // Unit dalam Stealth tidak memicu Overwatch.
+            if (mover.IsDead || watchers.Count == 0 || mover.IsMovementPaused ||
+                (mover.Abilities != null && mover.Abilities.IsStealthed))
             {
                 return;
             }
 
+            CollectTriggeredWatchers(mover);
+            if (triggeredWatchers.Count > 0)
+            {
+                mover.PauseMovement();
+                StartCoroutine(ResolveReactions(mover, true));
+            }
+        }
+
+        private void CollectTriggeredWatchers(Unit mover)
+        {
             LineOfSightSystem lineOfSight = LineOfSightSystem.Instance;
             float rangeSqr = RangeMeters * RangeMeters;
             triggeredWatchers.Clear();
@@ -188,15 +228,9 @@ namespace TurnBasedTactics.Combat
 
                 triggeredWatchers.Add(watcher);
             }
-
-            if (triggeredWatchers.Count > 0)
-            {
-                mover.PauseMovement();
-                StartCoroutine(ResolveReactions(mover));
-            }
         }
 
-        private IEnumerator ResolveReactions(Unit mover)
+        private IEnumerator ResolveReactions(Unit mover, bool resumeMovement)
         {
             for (int i = 0; i < triggeredWatchers.Count; i++)
             {
@@ -218,7 +252,7 @@ namespace TurnBasedTactics.Combat
                 yield return FireAt(watcher, mover);
             }
 
-            if (!mover.IsDead)
+            if (resumeMovement && !mover.IsDead)
             {
                 mover.ResumeMovement();
             }

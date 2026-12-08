@@ -33,7 +33,7 @@ namespace TurnBasedTactics.Combat
     {
         private Vector3 velocity;
         private float remainingRange;
-        private int damage;
+        private DamageInfo damageTemplate;
         private LayerMask hitMask;
         private Transform ignoredRoot;
         private Action<Projectile, ProjectileHit> onFinished;
@@ -45,14 +45,17 @@ namespace TurnBasedTactics.Combat
             trail = GetComponent<TrailRenderer>();
         }
 
-        public void Launch(Vector3 origin, Vector3 direction, float speed, float range, int damageAmount, LayerMask mask,
+        /// <summary>
+        /// Luncurkan peluru. 'damage' = template DamageInfo (jumlah, jenis, penyerang); titik & arah kena diisi saat tabrakan.
+        /// </summary>
+        public void Launch(Vector3 origin, Vector3 direction, float speed, float range, DamageInfo damage, LayerMask mask,
             Transform ignore, Action<Projectile, ProjectileHit> finishedCallback)
         {
             transform.position = origin;
             transform.rotation = Quaternion.LookRotation(direction);
             velocity = direction.normalized * speed;
             remainingRange = range;
-            damage = damageAmount;
+            damageTemplate = damage;
             hitMask = mask;
             ignoredRoot = ignore;
             onFinished = finishedCallback;
@@ -101,7 +104,13 @@ namespace TurnBasedTactics.Combat
 
                 // GetComponentInParent hanya saat kena (sekali per peluru), bukan per frame.
                 IDamageable damageable = hit.collider.GetComponentInParent<IDamageable>();
-                damageable?.TakeDamage(damage, hit.point, direction);
+                if (damageable != null)
+                {
+                    DamageInfo info = damageTemplate;
+                    info.Point = hit.point;
+                    info.Direction = direction;
+                    damageable.TakeDamage(info);
+                }
                 Finish(new ProjectileHit(hit.collider, damageable, hit.point), hit.point);
                 return;
             }

@@ -58,7 +58,7 @@ namespace TurnBasedTactics.Combat
         }
 
         /// <summary>Tembakkan satu proyektil. ignore = root penembak (semua collider di bawahnya diabaikan). onHit dipanggil saat peluru kena/meleset.</summary>
-        public void Fire(Vector3 origin, Vector3 direction, float speed, float range, int damage, LayerMask mask,
+        public void Fire(Vector3 origin, Vector3 direction, float speed, float range, DamageInfo damage, LayerMask mask,
             Transform ignore, Action<ProjectileHit> onHit)
         {
             Projectile projectile = pool.Get();

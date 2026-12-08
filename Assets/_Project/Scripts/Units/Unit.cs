@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TurnBasedTactics.Abilities;
 using TurnBasedTactics.Combat;
 using TurnBasedTactics.Data;
 using TurnBasedTactics.Grid;
@@ -39,6 +40,12 @@ namespace TurnBasedTactics.Units
         /// <summary>Parameter: unit, jumlah HP yang benar-benar dipulihkan.</summary>
         public static event Action<Unit, int> OnAnyUnitHealed;
 
+        /// <summary>Parameter: unit, info damage final (setelah armor & modifier). Dipakai statistik/UI.</summary>
+        public static event Action<Unit, DamageInfo> OnAnyUnitDamaged;
+
+        /// <summary>Parameter: unit yang berpindah faksi (Mind Control) atau kembali.</summary>
+        public static event Action<Unit> OnAnyFactionChanged;
+
         /// <summary>Parameter: unit, damage yang diterima.</summary>
         public event Action<Unit, int> OnDamaged;
         public event Action<Unit> OnDied;
@@ -56,6 +63,8 @@ namespace TurnBasedTactics.Units
         private int hitPoints;
         private UnitLimbs limbs;
         private UnitInventory inventory;
+        private UnitAbilities abilities;
+        private bool factionFlipped;
         private GridPosition gridPosition;
         private bool isRegistered;
 
@@ -69,7 +78,19 @@ namespace TurnBasedTactics.Units
         private Action onMoveComplete;
 
         public UnitDefinition Definition => definition;
-        public bool IsEnemy => isEnemy;
+
+        /// <summary>Faksi saat ini. Mind Control membalik faksi sementara (lihat SetFactionFlipped).</summary>
+        public bool IsEnemy => isEnemy != factionFlipped;
+
+        /// <summary>Faksi asli (sebelum Mind Control).</summary>
+        public bool IsOriginallyEnemy => isEnemy;
+        public bool IsMindControlled => factionFlipped;
+
+        /// <summary>Objek yang dipasang skill (turret, decoy): tidak dipilih pemain & tidak dihitung menang/kalah.</summary>
+        public bool IsDeployable => definition != null && definition.IsDeployable;
+
+        /// <summary>Unit "prajurit" yang dihitung untuk menang/kalah dan bisa dipilih/diperintah.</summary>
+        public bool IsSoldier => !IsDead && !IsDeployable;
         public bool IsMoving => isMoving;
         public bool IsMovementPaused => isMovementPaused;
 
@@ -97,6 +118,9 @@ namespace TurnBasedTactics.Units
         public int HitPoints => hitPoints;
         public int MaxHitPoints => definition != null ? definition.MaxHitPoints : 100;
         public bool IsDead => hitPoints <= 0;
+
+        /// <summary>Sudah terdaftar di grid (Start selesai). Unit spawn runtime belum terdaftar di frame pembuatannya.</summary>
+        public bool IsRegistered => isRegistered;
         public WeaponDefinition Weapon => definition != null ? definition.PrimaryWeapon : null;
 
         /// <summary>Limb system (boleh null bila unit tidak punya hitbox bagian tubuh).</summary>
@@ -105,14 +129,39 @@ namespace TurnBasedTactics.Units
         /// <summary>Item yang dibawa unit (granat, medkit). Tidak pernah null.</summary>
         public UnitInventory Inventory => inventory;
 
+        /// <summary>Kelas, skill aktif/pasif, dan status effect. Tidak pernah null (ditambahkan di Awake).</summary>
+        public UnitAbilities Abilities => abilities;
+
+        /// <summary>Nama kelas (mis. "Vanguard") atau nama definisi bila tanpa kelas.</summary>
+        public string ClassName => abilities != null && abilities.UnitClass != null
+            ? abilities.UnitClass.DisplayName
+            : (definition != null ? definition.DisplayName : name);
+
         /// <summary>
         /// True bila collider milik unit ini (root atau hitbox bagian tubuh di child).
         /// Transform.IsChildOf murah (jalan naik parent) dan tidak alokasi.
         /// </summary>
         public bool OwnsCollider(Collider other) => other != null && other.transform.IsChildOf(transform);
 
-        /// <summary>Pengali biaya gerak (1 = normal). Diubah oleh UnitLimbs saat kaki hancur.</summary>
-        public float MoveCostMultiplier { get; set; } = 1f;
+        /// <summary>Pengali biaya gerak dari limb (kaki hancur). Diatur UnitLimbs.</summary>
+        public float LimbMoveCostMultiplier { get; set; } = 1f;
+
+        /// <summary>
+        /// Pengali biaya gerak total (1 = normal) = limb x modifier kelas/status (mis. Bloodlust membuat gerak lebih murah).
+        /// Dibaca saat menghitung jangkauan (event), bukan tiap frame.
+        /// </summary>
+        public float MoveCostMultiplier =>
+            LimbMoveCostMultiplier * (abilities != null ? abilities.GetMoveCostMultiplier() : 1f);
+
+        /// <summary>Biaya AP menembak senjata utama setelah modifier (Quick Aim -1, Adrenaline = 1).</summary>
+        public int ShotCost => Weapon == null ? 0 : GetActionCost(ActionKind.Shoot, Weapon.ActionPointCost, null);
+
+        /// <summary>Biaya AP memakai item setelah modifier (Extra Pockets: granat -1 AP).</summary>
+        public int GetItemCost(ItemDefinition item) => item == null ? 0 : GetActionCost(ActionKind.Item, item.ActionPointCost, item);
+
+        /// <summary>Biaya AP aksi apa pun setelah modifier kelas & status (minimal 0).</summary>
+        public int GetActionCost(ActionKind kind, int baseCost, ScriptableObject source) =>
+            abilities != null ? abilities.ModifyActionCost(kind, baseCost, source) : baseCost;
 
         public string OccupantName
         {
@@ -124,7 +173,11 @@ namespace TurnBasedTactics.Units
                 }
 
                 // Dibaca hanya saat label tile di-refresh (event), bukan tiap frame.
-                string header = isOnOverwatch ? $"{definition.DisplayName} [OW]" : definition.DisplayName;
+                string header = isOnOverwatch ? $"{ClassName} [OW]" : ClassName;
+                if (abilities != null && abilities.StatusLabel.Length > 0)
+                {
+                    header = $"{header}\n{abilities.StatusLabel}";
+                }
                 return limbs != null && limbs.StatusText.Length > 0
                     ? $"{header}\n{actionPoints} AP | {hitPoints} HP\n{limbs.StatusText}"
                     : $"{header}\n{actionPoints} AP | {hitPoints} HP";
@@ -150,6 +203,47 @@ namespace TurnBasedTactics.Units
         {
             limbs = GetComponent<UnitLimbs>();
             inventory = new UnitInventory(this, definition != null ? definition.StartingItems : null);
+
+            // Komponen kelas/skill/status dipasang otomatis (sekali, di Awake) supaya semua unit,
+            // termasuk musuh tanpa kelas, bisa menerima status effect (Burn, Stun, ...).
+            abilities = GetComponent<UnitAbilities>();
+            if (abilities == null)
+            {
+                abilities = gameObject.AddComponent<UnitAbilities>();
+            }
+
+            abilities.Initialize(this);
+        }
+
+        /// <summary>
+        /// Isi data unit yang dibuat saat runtime (UnitFactory / skill Deploy). Panggil saat GameObject masih
+        /// NONAKTIF, sebelum SetActive(true), supaya Awake membaca definisi yang benar.
+        /// </summary>
+        public void InitializeRuntime(UnitDefinition unitDefinition, bool enemy)
+        {
+            definition = unitDefinition;
+            isEnemy = enemy;
+        }
+
+        /// <summary>Mind Control: balik faksi sementara (true) atau kembalikan (false).</summary>
+        public void SetFactionFlipped(bool flipped)
+        {
+            if (factionFlipped == flipped)
+            {
+                return;
+            }
+
+            factionFlipped = flipped;
+            if (isOnOverwatch && OverwatchSystem.Instance != null)
+            {
+                OverwatchSystem.Instance.CancelOverwatch(this);
+            }
+
+            OnAnyFactionChanged?.Invoke(this);
+            if (isRegistered && LevelGrid.Instance != null)
+            {
+                LevelGrid.Instance.NotifyGridObjectChanged(gridPosition);
+            }
         }
 
         private void Start()
@@ -233,6 +327,19 @@ namespace TurnBasedTactics.Units
             NotifyActionPointsChanged();
         }
 
+        /// <summary>Tambah/kurangi AP (Stun, War Cry, Rapid Clearance). Dibatasi 0..MaxActionPoints.</summary>
+        public void ModifyActionPoints(int delta)
+        {
+            int next = Mathf.Clamp(actionPoints + delta, 0, MaxActionPoints);
+            if (next == actionPoints)
+            {
+                return;
+            }
+
+            actionPoints = next;
+            NotifyActionPointsChanged();
+        }
+
         private void NotifyActionPointsChanged()
         {
             OnActionPointsChanged?.Invoke(this);
@@ -249,25 +356,63 @@ namespace TurnBasedTactics.Units
         // Damage
         // ------------------------------------------------------------------
 
-        public void TakeDamage(int amount, Vector3 hitPoint, Vector3 hitDirection)
+        /// <summary>
+        /// Damage tanpa bagian tubuh (unit tanpa limb, turret/decoy, damage-over-time).
+        /// Modifier kelas/status & armor diterapkan di DamageResolver bila belum.
+        /// </summary>
+        public void TakeDamage(DamageInfo info)
         {
-            if (IsDead || amount <= 0)
+            if (IsDead)
             {
                 return;
             }
 
-            hitPoints = Mathf.Max(0, hitPoints - amount);
-            OnDamaged?.Invoke(this, amount);
-            Debug.Log($"[Unit] '{name}' kena {amount} damage, sisa {hitPoints}/{MaxHitPoints} HP.");
+            if (!info.Resolved)
+            {
+                DamageResolver.Resolve(this, ref info, null);
+            }
+
+            ApplyResolvedDamage(info);
+        }
+
+        /// <summary>Pintasan untuk damage sederhana (cheat Editor, lingkungan).</summary>
+        public void TakeDamage(int amount, Vector3 hitPoint, Vector3 hitDirection) =>
+            TakeDamage(new DamageInfo(amount, DamageType.Ballistic, null, hitPoint, hitDirection));
+
+        /// <summary>
+        /// Tahap terakhir pipeline: kurangi HP total. Dipanggil UnitLimbs (setelah damage bagian tubuh)
+        /// atau TakeDamage. Juga memicu hook pasca-serangan (Toxic Payload, Return Fire) dan kredit kill.
+        /// </summary>
+        public void ApplyResolvedDamage(DamageInfo info)
+        {
+            if (IsDead || info.Amount <= 0)
+            {
+                return;
+            }
+
+            hitPoints = Mathf.Max(0, hitPoints - info.Amount);
+            OnDamaged?.Invoke(this, info.Amount);
+            OnAnyUnitDamaged?.Invoke(this, info);
+            Debug.Log($"[Unit] '{name}' kena {info.Amount} damage {info.Type}" +
+                      $"{(info.Attacker != null ? $" dari '{info.Attacker.name}'" : string.Empty)}, sisa {hitPoints}/{MaxHitPoints} HP.");
 
             if (hitPoints == 0)
             {
                 Die();
+                if (info.Attacker != null && info.Attacker.abilities != null && !info.Attacker.IsDead)
+                {
+                    info.Attacker.abilities.NotifyKill(this);
+                }
+
+                return;
             }
-            else if (isRegistered && LevelGrid.Instance != null)
+
+            if (isRegistered && LevelGrid.Instance != null)
             {
                 LevelGrid.Instance.NotifyGridObjectChanged(gridPosition);
             }
+
+            DamageResolver.AfterDamage(this, info);
         }
 
         /// <summary>Pulihkan HP total (tidak melebihi maksimum). Mengembalikan jumlah yang benar-benar pulih.</summary>
@@ -289,6 +434,27 @@ namespace TurnBasedTactics.Units
             }
 
             return healed;
+        }
+
+        /// <summary>
+        /// Buang unit tanpa "mati" (objek pasang yang habis umurnya): keluar dari grid, siaga dibatalkan,
+        /// lalu dinonaktifkan & dihancurkan. Tidak memicu OnAnyUnitDied (tidak dihitung sebagai korban).
+        /// </summary>
+        public void Despawn()
+        {
+            if (isOnOverwatch && OverwatchSystem.Instance != null)
+            {
+                OverwatchSystem.Instance.CancelOverwatch(this);
+            }
+
+            if (isRegistered && LevelGrid.Instance != null)
+            {
+                LevelGrid.Instance.RemoveOccupantAtGridPosition(gridPosition, this);
+                isRegistered = false;
+            }
+
+            gameObject.SetActive(false);
+            Destroy(gameObject);
         }
 
         private void Die()
@@ -323,6 +489,37 @@ namespace TurnBasedTactics.Units
         // ------------------------------------------------------------------
         // Gerak
         // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Pindah instan ke tile (akhir Jet Jump, dorongan Shield Bash). Occupancy grid diperbarui;
+        /// notifyTileReached = true memicu Overwatch lawan seperti berjalan biasa.
+        /// </summary>
+        public void PlaceAt(GridPosition target, bool notifyTileReached)
+        {
+            LevelGrid levelGrid = LevelGrid.Instance;
+            if (levelGrid == null || !levelGrid.IsValidGridPosition(target))
+            {
+                return;
+            }
+
+            Vector3 world = levelGrid.GetWorldPosition(target);
+            transform.position = new Vector3(world.x, transform.position.y, world.z);
+            if (isRegistered)
+            {
+                levelGrid.MoveOccupant(this, gridPosition, target);
+            }
+
+            gridPosition = target;
+            if (isRegistered)
+            {
+                levelGrid.NotifyGridObjectChanged(target);
+            }
+
+            if (notifyTileReached)
+            {
+                OnAnyUnitTileReached?.Invoke(this);
+            }
+        }
 
         /// <summary>
         /// Jalan mengikuti jalur grid (path[0] = posisi sekarang). AP TIDAK dipotong di sini;

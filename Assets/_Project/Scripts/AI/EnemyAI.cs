@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using TurnBasedTactics.Abilities;
 using TurnBasedTactics.Actions;
 using TurnBasedTactics.CameraSystem;
 using TurnBasedTactics.Combat;
@@ -83,7 +84,19 @@ namespace TurnBasedTactics.AI
         [Tooltip("Perkiraan fraksi peluru yang kena saat menembak, untuk membandingkan tembakan vs granat.")]
         [SerializeField, Range(0.05f, 1f)] private float expectedShotHitRate = 0.5f;
 
-        private readonly List<Unit> actingEnemies = new List<Unit>(8);
+        [Header("Skill")]
+        [Tooltip("Nilai minimum (satuan perkiraan damage) agar skill dipakai bila masih menyisakan AP untuk menembak.")]
+        [SerializeField, Min(0f)] private float minAbilityValue = 8f;
+
+        [Tooltip("Dash/Jet Jump dipakai bila skor tile tujuan lebih tinggi sebanyak ini dari tile sekarang.")]
+        [SerializeField, Min(0f)] private float repositionMinGain = 12f;
+
+        [Tooltip("Bonus skor tile di sebelah lawan bila unit punya serangan melee (Bash/Shield Bash) yang siap.")]
+        [SerializeField] private float meleeAdjacencyScore = 25f;
+
+        [Tooltip("Penalti skor tile api/asam (bila tidak kebal).")]
+        [SerializeField] private float hazardPenalty = 25f;
+
         private readonly List<Unit> playerUnits = new List<Unit>(8); // = unit lawan dari faksi yang dikendalikan
         private readonly List<Unit> targetedThisPhase = new List<Unit>(8);
         private readonly List<GridPosition> candidates = new List<GridPosition>(128);
@@ -91,6 +104,10 @@ namespace TurnBasedTactics.AI
         private readonly List<GridPosition> path = new List<GridPosition>(32);
         private readonly BurstResult burstResult = new BurstResult();
         private readonly List<BlastHit> blastHits = new List<BlastHit>(8);
+        private readonly List<Unit> actedThisPhase = new List<Unit>(8);
+        private readonly List<GridPosition> abilityTiles = new List<GridPosition>(64);
+        private readonly AbilityAIQuery aiQuery = new AbilityAIQuery();
+        private bool currentHasMelee;
 
         private GridPathfinder pathfinder;
         private bool moveFinished;
@@ -138,33 +155,46 @@ namespace TurnBasedTactics.AI
 
         public IEnumerator RunPhase()
         {
-            // Salin daftar dulu: AllUnits bisa berubah saat ada unit mati di tengah fase.
-            actingEnemies.Clear();
+            // Unit dipilih satu per satu dari daftar terkini (bukan salinan di awal fase): unit yang baru saja
+            // di-Mind Control oleh faksi ini ikut beraksi, unit yang direbut lawan otomatis terlewati.
+            actedThisPhase.Clear();
             targetedThisPhase.Clear();
+            for (int guard = 0; guard < 24; guard++)
+            {
+                if (TurnSystem.Instance != null && TurnSystem.Instance.BattleEnded)
+                {
+                    yield break;
+                }
+
+                Unit next = FindNextActor();
+                if (next == null)
+                {
+                    yield break;
+                }
+
+                actedThisPhase.Add(next);
+                yield return ActUnit(next);
+            }
+        }
+
+        private Unit FindNextActor()
+        {
             var units = Unit.AllUnits;
             for (int i = 0; i < units.Count; i++)
             {
-                if (units[i].IsEnemy == controlsEnemies && !units[i].IsDead)
+                Unit unit = units[i];
+                if (unit.IsEnemy == controlsEnemies && unit.IsSoldier && unit.IsRegistered && !actedThisPhase.Contains(unit))
                 {
-                    actingEnemies.Add(units[i]);
+                    return unit;
                 }
             }
 
-            for (int i = 0; i < actingEnemies.Count; i++)
-            {
-                Unit enemy = actingEnemies[i];
-                if (enemy == null || enemy.IsDead || TurnSystem.Instance.BattleEnded)
-                {
-                    continue;
-                }
-
-                yield return ActUnit(enemy);
-            }
+            return null;
         }
 
         private IEnumerator ActUnit(Unit enemy)
         {
-            CollectPlayers();
+            CollectPlayers(enemy);
             if (playerUnits.Count == 0)
             {
                 yield break;
@@ -186,9 +216,18 @@ namespace TurnBasedTactics.AI
                 yield return new WaitForSeconds(thinkDelay * 0.5f);
             }
 
+            bool canUseWeapon = CanUseWeapon(enemy);
+            currentHasMelee = HasUsableMelee(enemy);
+
+            // --- 0b. Skill gerak (Dash / Jet Jump) bila dari posisi sekarang tidak ada target.
+            yield return TryRepositionWithAbility(enemy, canUseWeapon);
+            if (enemy.IsDead || (TurnSystem.Instance != null && TurnSystem.Instance.BattleEnded))
+            {
+                yield break;
+            }
+
             // --- 1. Anggaran gerak: sisakan AP untuk menembak bila senjata bisa dipakai.
-            bool canUseWeapon = enemy.Weapon != null && (enemy.Limbs == null || enemy.Limbs.CanUseWeapon(enemy.Weapon, out _));
-            int shotCost = canUseWeapon ? enemy.Weapon.ActionPointCost : 0;
+            int shotCost = canUseWeapon ? enemy.ShotCost : 0;
             int moveBudgetAp = Mathf.Max(0, enemy.ActionPoints - shotCost);
             int maxMoveCost = Mathf.FloorToInt(moveBudgetAp * enemy.MovePointsPerActionPoint / Mathf.Max(0.01f, enemy.MoveCostMultiplier));
 
@@ -232,50 +271,232 @@ namespace TurnBasedTactics.AI
                 if (enemy.TrySpendActionPoints(apCost))
                 {
                     Debug.Log($"[AI] '{enemy.name}' bergerak ke {bestTile} ({apCost} AP, skor {bestScore:0.0}).");
-                    moveFinished = false;
-                    enemy.MoveAlongPath(path, () => moveFinished = true);
-                    while (!moveFinished)
-                    {
-                        if (cameraController != null && !enemy.IsDead)
-                        {
-                            cameraController.FocusOn(enemy.transform.position);
-                        }
+                    yield return MoveAlong(enemy);
+                }
+            }
 
-                        yield return null;
+            // --- 4. Aksi: skill, granat, atau tembak (berulang selama AP & pilihan masih ada).
+            for (int step = 0; step < 6; step++)
+            {
+                if (enemy.IsDead || (TurnSystem.Instance != null && TurnSystem.Instance.BattleEnded))
+                {
+                    yield break; // tumbang kena Overwatch/Return Fire, atau pertempuran sudah selesai
+                }
+
+                CollectPlayers(enemy);
+                if (playerUnits.Count == 0)
+                {
+                    break;
+                }
+
+                canUseWeapon = CanUseWeapon(enemy);
+                Unit target = canUseWeapon ? PickTarget(enemy) : null;
+                bool canShoot = target != null && enemy.CanSpendActionPoints(enemy.ShotCost);
+                float shotValue = canShoot ? EstimateShotValue(enemy, target) : 0f;
+
+                // Skill: dipakai bila nilainya cukup DAN (masih menyisakan AP untuk menembak, atau lebih bernilai dari tembakan).
+                float abilityValue = PickAbility(enemy, target, shotValue, canShoot, out ActiveAbilitySlot slot, out GridPosition abilityTile);
+                if (slot != null)
+                {
+                    bool keepsShot = !canShoot || enemy.ActionPoints - enemy.Abilities.GetCost(slot) >= enemy.ShotCost;
+                    float threshold = keepsShot ? minAbilityValue : shotValue;
+                    if (abilityValue >= threshold)
+                    {
+                        yield return new WaitForSeconds(thinkDelay * 0.5f);
+                        yield return enemy.Abilities.Use(slot, abilityTile);
+                        yield return WaitUnitSettled(enemy);
+                        continue;
                     }
                 }
+
+                if (items != null && TryPickGrenadeTarget(enemy, items, shotValue, out GrenadeDefinition grenade, out GridPosition grenadeTile))
+                {
+                    yield return new WaitForSeconds(thinkDelay * 0.5f);
+                    yield return items.Use(enemy, grenade, grenadeTile);
+                    continue;
+                }
+
+                if (canShoot && enemy.TrySpendActionPoints(enemy.ShotCost))
+                {
+                    targetedThisPhase.Add(target);
+                    yield return new WaitForSeconds(thinkDelay * 0.5f);
+                    yield return Shoot(enemy, target);
+                    continue;
+                }
+
+                break;
             }
 
             if (enemy.IsDead || (TurnSystem.Instance != null && TurnSystem.Instance.BattleEnded))
             {
-                yield break; // tumbang kena Overwatch di jalan, atau pertempuran sudah selesai
+                yield break;
             }
 
-            // --- 4. Granat, tembak, atau siaga.
-            CollectPlayers();
-            Unit target = canUseWeapon ? PickTarget(enemy) : null;
-            float shotValue = EstimateShotValue(enemy, target);
-            if (items != null && TryPickGrenadeTarget(enemy, items, shotValue, out GrenadeDefinition grenade, out GridPosition grenadeTile))
+            // --- 5. Sisa AP: siaga (bila senjata siap) menunggu lawan lewat.
+            if (OverwatchSystem.Instance != null && OverwatchSystem.Instance.TryEnterOverwatch(enemy, out _))
             {
-                yield return new WaitForSeconds(thinkDelay * 0.5f);
-                yield return items.Use(enemy, grenade, grenadeTile);
-            }
-            else if (target != null && enemy.TrySpendActionPoints(enemy.Weapon.ActionPointCost))
-            {
-                targetedThisPhase.Add(target);
-                yield return new WaitForSeconds(thinkDelay * 0.5f);
-                yield return Shoot(enemy, target);
-            }
-            else if (OverwatchSystem.Instance != null && OverwatchSystem.Instance.TryEnterOverwatch(enemy, out _))
-            {
-                // Tidak ada target terlihat: siaga menunggu pemain lewat.
-            }
-            else
-            {
-                Debug.Log($"[AI] '{enemy.name}' tidak punya aksi lain.");
+                Debug.Log($"[AI] '{enemy.name}' siaga (Overwatch).");
             }
 
             yield return new WaitForSeconds(thinkDelay * 0.5f);
+        }
+
+        private bool CanUseWeapon(Unit unit) =>
+            unit.Weapon != null && (unit.Limbs == null || unit.Limbs.CanUseWeapon(unit.Weapon, out _)) &&
+            (unit.Abilities == null || unit.Abilities.CanAttack);
+
+        private IEnumerator MoveAlong(Unit enemy)
+        {
+            moveFinished = false;
+            enemy.MoveAlongPath(path, () => moveFinished = true);
+            while (!moveFinished)
+            {
+                if (cameraController != null && !enemy.IsDead)
+                {
+                    cameraController.FocusOn(enemy.transform.position);
+                }
+
+                yield return null;
+            }
+        }
+
+        /// <summary>Tunggu unit berhenti bergerak / reaksi Overwatch selesai (setelah skill gerak, dorongan, dsb.).</summary>
+        private static IEnumerator WaitUnitSettled(Unit unit)
+        {
+            for (int frame = 0; frame < 600 && !unit.IsDead && (unit.IsMoving || unit.IsMovementPaused); frame++)
+            {
+                yield return null;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Skill
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Nilai skill terbaik yang bisa dipakai sekarang. Tiap skill menilai dirinya sendiri (EvaluateForAI) dengan
+        /// satuan "perkiraan damage", jadi AI tidak perlu tahu detail 30 skill (Open/Closed). Skill gerak dinilai
+        /// terpisah di TryRepositionWithAbility.
+        /// </summary>
+        private float PickAbility(Unit enemy, Unit shotTarget, float shotValue, bool canShoot, out ActiveAbilitySlot bestSlot, out GridPosition bestTile)
+        {
+            bestSlot = null;
+            bestTile = enemy.GridPosition;
+            UnitAbilities abilities = enemy.Abilities;
+            if (abilities == null || abilities.Actives.Count == 0)
+            {
+                return 0f;
+            }
+
+            aiQuery.User = enemy;
+            aiQuery.ShotTarget = shotTarget;
+            aiQuery.ShotValue = shotValue;
+            aiQuery.CanShootNow = canShoot;
+            aiQuery.Opponents.Clear();
+            aiQuery.Opponents.AddRange(playerUnits);
+            aiQuery.Allies.Clear();
+            var units = Unit.AllUnits;
+            for (int i = 0; i < units.Count; i++)
+            {
+                if (!units[i].IsDead && units[i].IsEnemy == enemy.IsEnemy)
+                {
+                    aiQuery.Allies.Add(units[i]);
+                }
+            }
+
+            float bestValue = 0f;
+            var slots = abilities.Actives;
+            for (int i = 0; i < slots.Count; i++)
+            {
+                ActiveAbilitySlot slot = slots[i];
+                if (slot.Definition is MoveAbility || !abilities.CanUse(slot, out _))
+                {
+                    continue;
+                }
+
+                float value = slot.Definition.EvaluateForAI(aiQuery, out GridPosition tile);
+                if (value > bestValue && slot.Definition.IsValidTarget(enemy, tile, out _))
+                {
+                    bestValue = value;
+                    bestSlot = slot;
+                    bestTile = tile;
+                }
+            }
+
+            return bestValue;
+        }
+
+        /// <summary>
+        /// Dash / Jet Jump: bila dari tile sekarang tidak ada target, nilai semua tujuan skill dengan ScoreTile yang
+        /// sama dengan gerak biasa. Dipakai bila jauh lebih baik dan masih menyisakan AP untuk menembak.
+        /// </summary>
+        private IEnumerator TryRepositionWithAbility(Unit enemy, bool canUseWeapon)
+        {
+            UnitAbilities abilities = enemy.Abilities;
+            if (abilities == null || (canUseWeapon && PickTarget(enemy) != null && !currentHasMelee))
+            {
+                yield break;
+            }
+
+            var slots = abilities.Actives;
+            for (int i = 0; i < slots.Count; i++)
+            {
+                if (!(slots[i].Definition is MoveAbility move) || !abilities.CanUse(slots[i], out _))
+                {
+                    continue;
+                }
+
+                int cost = abilities.GetCost(slots[i]);
+                if (canUseWeapon && enemy.ActionPoints - cost < enemy.ShotCost)
+                {
+                    continue;
+                }
+
+                move.CollectDestinations(enemy, abilityTiles);
+                float currentScore = ScoreTile(enemy, enemy.GridPosition, 0, canUseWeapon);
+                float bestScore = currentScore + repositionMinGain;
+                GridPosition best = enemy.GridPosition;
+                for (int t = 0; t < abilityTiles.Count; t++)
+                {
+                    float score = ScoreTile(enemy, abilityTiles[t], 0, canUseWeapon);
+                    if (score > bestScore)
+                    {
+                        bestScore = score;
+                        best = abilityTiles[t];
+                    }
+
+                    if ((t + 1) % tilesPerFrame == 0)
+                    {
+                        yield return null;
+                    }
+                }
+
+                if (best != enemy.GridPosition)
+                {
+                    yield return abilities.Use(slots[i], best);
+                    yield return WaitUnitSettled(enemy);
+                    yield break;
+                }
+            }
+        }
+
+        private static bool HasUsableMelee(Unit unit)
+        {
+            UnitAbilities abilities = unit.Abilities;
+            if (abilities == null)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < abilities.Actives.Count; i++)
+            {
+                if (abilities.Actives[i].Definition is MeleeAbility && abilities.Actives[i].Cooldown == 0)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         // ------------------------------------------------------------------
@@ -351,6 +572,20 @@ namespace TurnBasedTactics.AI
 
             score -= exposedTo * exposedPenalty;
             score -= enemy.GetActionPointCostForPath(moveCost) * apCostPenalty;
+
+            // Unit melee (Juggernaut/Bastion) suka berdiri tepat di sebelah lawan.
+            if (currentHasMelee && nearest != null && tile.ChebyshevDistance(nearest.GridPosition) == 1 && !nearest.IsDeployable)
+            {
+                score += meleeAdjacencyScore;
+            }
+
+            // Hindari api/asam kecuali kebal.
+            if (HazardSystem.Instance != null && HazardSystem.Instance.GetHazard(tile) != HazardType.None &&
+                (enemy.Abilities == null || enemy.Abilities.Immunities == Data.DamageTypeMask.None))
+            {
+                score -= hazardPenalty;
+            }
+
             return score;
         }
 
@@ -374,7 +609,7 @@ namespace TurnBasedTactics.AI
             for (int i = 0; i < playerUnits.Count; i++)
             {
                 GridPosition candidate = playerUnits[i].GridPosition;
-                if (!items.IsValidTarget(enemy, grenade, candidate, out _))
+                if (playerUnits[i].IsDeployable || !items.IsValidTarget(enemy, grenade, candidate, out _))
                 {
                     continue;
                 }
@@ -415,8 +650,11 @@ namespace TurnBasedTactics.AI
                 return 0f;
             }
 
+            // Armor badan target mengurangi damage tiap peluru (pipeline DamageResolver).
             float visibility = LineOfSightSystem.Instance.Evaluate(enemy.GridPosition, target).VisibleFraction;
-            return enemy.Weapon.BulletsPerShot * enemy.Weapon.DamagePerBullet * visibility * expectedShotHitRate;
+            int armor = target.Limbs != null ? target.Limbs.GetArmor(Data.BodyPartType.Torso) : 0;
+            int perBullet = Mathf.Max(1, enemy.Weapon.DamagePerBullet - armor);
+            return enemy.Weapon.BulletsPerShot * perBullet * visibility * expectedShotHitRate;
         }
 
         /// <summary>
@@ -454,6 +692,12 @@ namespace TurnBasedTactics.AI
                 if (difficulty != null && targetedThisPhase.Contains(player))
                 {
                     visibility *= 1f - difficulty.FocusFirePenalty; // sebar tembakan antar target
+                }
+
+                // Decoy (prioritas > 1) sengaja lebih menarik untuk ditembak.
+                if (player.Definition != null)
+                {
+                    visibility *= player.Definition.TargetPriority;
                 }
 
                 if (visibility > bestVisibility + 0.01f ||
@@ -497,14 +741,17 @@ namespace TurnBasedTactics.AI
 
         private float SpreadMultiplier => difficulty != null ? difficulty.AimSpreadMultiplier : aimSpreadMultiplier;
 
-        /// <summary>Kumpulkan unit LAWAN dari faksi yang dikendalikan (nama lama: "players").</summary>
-        private void CollectPlayers()
+        /// <summary>
+        /// Kumpulkan unit LAWAN dari unit yang sedang beraksi (nama lama: "players"), termasuk turret/decoy.
+        /// Unit dalam Stealth tidak terlihat oleh AI.
+        /// </summary>
+        private void CollectPlayers(Unit actor)
         {
             playerUnits.Clear();
             var units = Unit.AllUnits;
             for (int i = 0; i < units.Count; i++)
             {
-                if (units[i].IsEnemy != controlsEnemies && !units[i].IsDead)
+                if (AbilityUtil.CanTarget(actor, units[i]) && units[i].IsRegistered)
                 {
                     playerUnits.Add(units[i]);
                 }

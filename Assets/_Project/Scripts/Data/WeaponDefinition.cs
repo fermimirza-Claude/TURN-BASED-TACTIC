@@ -30,6 +30,9 @@ namespace TurnBasedTactics.Data
         [Tooltip("Damage per peluru yang mengenai target.")]
         [SerializeField, Min(0)] private int damagePerBullet = 30;
 
+        [Tooltip("Jenis damage (Ballistic untuk senapan; armor target mengurangi damage per peluru).")]
+        [SerializeField] private DamageType damageType = DamageType.Ballistic;
+
         [Header("Balistik")]
         [Tooltip("Setengah sudut kerucut sebaran (derajat). Lingkaran luar reticle = sudut ini; lingkaran dalam = setengahnya.")]
         [SerializeField, Range(0.1f, 20f)] private float spreadAngle = 2.5f;
@@ -46,6 +49,7 @@ namespace TurnBasedTactics.Data
         public int BulletsPerShot => bulletsPerShot;
         public float TimeBetweenBullets => timeBetweenBullets;
         public int DamagePerBullet => damagePerBullet;
+        public DamageType DamageType => damageType;
         public float SpreadAngle => spreadAngle;
         public float ProjectileSpeed => projectileSpeed;
         public float MaxRange => maxRange;

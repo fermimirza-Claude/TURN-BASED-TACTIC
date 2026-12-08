@@ -2,7 +2,9 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Text;
+using TurnBasedTactics.Abilities;
 using TurnBasedTactics.CameraSystem;
+using TurnBasedTactics.Combat;
 using TurnBasedTactics.Core;
 using TurnBasedTactics.Data;
 using TurnBasedTactics.Grid;
@@ -185,9 +187,16 @@ namespace TurnBasedTactics.Actions
                 return false;
             }
 
-            if (!user.CanSpendActionPoints(item.ActionPointCost))
+            int cost = user.GetItemCost(item);
+            if (!user.CanSpendActionPoints(cost))
             {
-                reason = $"AP kurang ({item.ActionPointCost} AP)";
+                reason = $"AP kurang ({cost} AP)";
+                return false;
+            }
+
+            if (item is GrenadeDefinition && user.Abilities != null && !user.Abilities.CanAttack)
+            {
+                reason = "Panik: tidak bisa menyerang";
                 return false;
             }
 
@@ -597,7 +606,7 @@ namespace TurnBasedTactics.Actions
                 yield break;
             }
 
-            if (!user.TrySpendActionPoints(item.ActionPointCost) || !user.Inventory.TryConsume(item))
+            if (!user.TrySpendActionPoints(user.GetItemCost(item)) || !user.Inventory.TryConsume(item))
             {
                 yield break;
             }
@@ -613,6 +622,12 @@ namespace TurnBasedTactics.Actions
             if (item is GrenadeDefinition grenade)
             {
                 yield return ThrowGrenade(user, grenade, tile);
+                if (!user.IsDead && user.Abilities != null)
+                {
+                    user.Abilities.NotifyAttackPerformed(); // granat membuka Stealth, menghabiskan Quick Aim, dsb.
+                }
+
+                yield return CombatReactions.ResolvePending();
             }
             else if (item is MedkitDefinition medkit)
             {
@@ -661,13 +676,18 @@ namespace TurnBasedTactics.Actions
                     continue;
                 }
 
+                // Damage ledakan lewat pipeline (armor, Marked, Phalanx, ...) dengan pelempar sebagai penyerang.
+                Vector3 away = hit.unit.transform.position - impact;
+                away.y = 0f;
+                DamageInfo info = new DamageInfo(hit.damage, DamageType.Explosive, thrower, impact,
+                    away.sqrMagnitude > 0.0001f ? away.normalized : Vector3.down);
                 if (hit.unit.Limbs != null && hit.unit.Limbs.HasBodyPlan)
                 {
-                    hit.unit.Limbs.ApplyBlastDamage(hit.damage, hit.limbDamage, impact);
+                    hit.unit.Limbs.ApplyBlastDamage(info, hit.limbDamage);
                 }
                 else
                 {
-                    hit.unit.TakeDamage(hit.damage, hit.unit.transform.position, (hit.unit.transform.position - impact).normalized);
+                    hit.unit.TakeDamage(info);
                 }
             }
 

@@ -1,3 +1,4 @@
+using TurnBasedTactics.Abilities;
 using TurnBasedTactics.Actions;
 using TurnBasedTactics.Combat;
 using TurnBasedTactics.Core;
@@ -110,7 +111,12 @@ namespace TurnBasedTactics.UI
                 turnSystem.OnPhaseChanged += HandlePhaseChanged;
                 turnSystem.OnTurnChanged += HandleTurnChanged;
                 turnSystem.OnBattleEnded += HandleBattleEnded;
+                turnSystem.OnPhaseStartResolved += HandlePhaseStartResolved;
             }
+
+            UnitAbilities.OnAnyAbilityUsed += HandleAnyAbilityUsed;
+            UnitAbilities.OnAnyPassiveTriggered += HandleAnyPassiveTriggered;
+            UnitAbilities.OnAnyStatusChanged += HandleAnyStatusChanged;
 
             if (freeAim != null)
             {
@@ -183,7 +189,12 @@ namespace TurnBasedTactics.UI
                 turnSystem.OnPhaseChanged -= HandlePhaseChanged;
                 turnSystem.OnTurnChanged -= HandleTurnChanged;
                 turnSystem.OnBattleEnded -= HandleBattleEnded;
+                turnSystem.OnPhaseStartResolved -= HandlePhaseStartResolved;
             }
+
+            UnitAbilities.OnAnyAbilityUsed -= HandleAnyAbilityUsed;
+            UnitAbilities.OnAnyPassiveTriggered -= HandleAnyPassiveTriggered;
+            UnitAbilities.OnAnyStatusChanged -= HandleAnyStatusChanged;
 
             if (freeAim != null)
             {
@@ -318,6 +329,31 @@ namespace TurnBasedTactics.UI
             RefreshActionButtons();
         }
 
+        private void HandlePhaseStartResolved(TurnPhase phase)
+        {
+            RefreshUnitPanel();
+            RefreshActionButtons();
+        }
+
+        private void HandleAnyAbilityUsed(Unit user, ActiveAbilityDefinition ability, string summary)
+        {
+            ShowToast(summary);
+            RefreshUnitPanel();
+            RefreshActionButtons();
+        }
+
+        private void HandleAnyPassiveTriggered(Unit owner, string passiveName, string detail) =>
+            ShowToast($"{passiveName}: {owner.name} {detail}");
+
+        private void HandleAnyStatusChanged(Unit unit)
+        {
+            if (unit == selectedUnit)
+            {
+                RefreshUnitPanel();
+                RefreshActionButtons();
+            }
+        }
+
         private void HandleTurnChanged(int turnNumber)
         {
             turnText.text = $"GILIRAN {turnNumber}";
@@ -362,7 +398,7 @@ namespace TurnBasedTactics.UI
             previewText.gameObject.SetActive(false);
 
             WeaponDefinition weapon = freeAim.CurrentWeapon;
-            fireButtonText.text = weapon != null ? $"TEMBAK\n{weapon.ActionPointCost} AP" : "TEMBAK";
+            fireButtonText.text = weapon != null ? $"TEMBAK\n{shooter.ShotCost} AP" : "TEMBAK";
             RefreshAimTexts();
         }
 
@@ -414,7 +450,7 @@ namespace TurnBasedTactics.UI
             unitPanel.SetActive(false);
             previewText.gameObject.SetActive(false);
             string verb = item.Targeting == ItemTargeting.GroundTile ? "LEMPAR" : "PAKAI";
-            itemConfirmText.text = $"{verb}\n{item.ActionPointCost} AP";
+            itemConfirmText.text = $"{verb}\n{user.GetItemCost(item)} AP";
             itemCancelButton.interactable = true;
         }
 
@@ -456,7 +492,7 @@ namespace TurnBasedTactics.UI
             }
 
             Unit unit = selectedUnit;
-            string displayName = unit.Definition != null ? unit.Definition.DisplayName : unit.name;
+            string displayName = unit.ClassName;
             unitNameText.text = unit.IsOnOverwatch ? $"{displayName}  ({unit.name})  [SIAGA]" : $"{displayName}  ({unit.name})";
 
             hpBar.SetFraction((float)unit.HitPoints / Mathf.Max(1, unit.MaxHitPoints));
@@ -480,7 +516,10 @@ namespace TurnBasedTactics.UI
                 }
             }
 
-            statusText.text = limbs != null && limbs.StatusText.Length > 0 ? $"Luka: {limbs.StatusText}" : string.Empty;
+            // Luka limb + status effect/pasif aktif (string dibangun hanya saat event, bukan per frame).
+            string wounds = limbs != null && limbs.StatusText.Length > 0 ? $"Luka: {limbs.StatusText}" : string.Empty;
+            string statuses = unit.Abilities != null ? unit.Abilities.BuildStatusDescription() : string.Empty;
+            statusText.text = wounds.Length > 0 && statuses.Length > 0 ? $"{wounds} | {statuses}" : wounds + statuses;
         }
 
         private void RefreshActionButtons()
@@ -510,12 +549,29 @@ namespace TurnBasedTactics.UI
 
                 ItemDefinition item = selectedUnit.Inventory.GetItem(i);
                 int charges = selectedUnit.Inventory.GetCharges(i);
-                itemButtonTexts[i].text = $"{item.ButtonLabel} x{charges}\n{item.ActionPointCost} AP";
+                itemButtonTexts[i].text = $"{item.ButtonLabel} x{charges}\n{selectedUnit.GetItemCost(item)} AP";
                 itemButtons[i].interactable = canAct && itemSystem != null && itemSystem.CanUse(selectedUnit, item, out _);
             }
         }
 
-        private void ShowToast(string message)
+        /// <summary>Tampilkan/sembunyikan panel unit + bar aksi + bar item (dipakai mode sasaran skill).</summary>
+        public void SetMainBarsVisible(bool visible)
+        {
+            actionBar.SetActive(visible);
+            itemBar.SetActive(visible);
+            if (visible)
+            {
+                RefreshUnitPanel();
+                RefreshActionButtons();
+            }
+            else
+            {
+                unitPanel.SetActive(false);
+                previewText.gameObject.SetActive(false);
+            }
+        }
+
+        public void ShowToast(string message)
         {
             toastText.text = message;
             toastGroup.alpha = 1f;

@@ -44,11 +44,11 @@ namespace TurnBasedTactics.Units
             partType = type;
         }
 
-        public void TakeDamage(int amount, Vector3 hitPoint, Vector3 hitDirection)
+        public void TakeDamage(DamageInfo info)
         {
             if (owner != null)
             {
-                owner.ApplyDamage(partType, amount, hitPoint, hitDirection);
+                owner.ApplyDamage(partType, info);
             }
         }
 

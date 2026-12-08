@@ -1,3 +1,4 @@
+using TurnBasedTactics.Abilities;
 using UnityEngine;
 
 namespace TurnBasedTactics.Data
@@ -34,6 +35,20 @@ namespace TurnBasedTactics.Data
         [Tooltip("Item bawaan di awal pertempuran (granat, medkit, ...).")]
         [SerializeField] private ItemLoadout[] startingItems = new ItemLoadout[0];
 
+        [Header("Kelas & Skill")]
+        [Tooltip("Kelas unit (skill tree aktif/pasif + armor). Kosong = unit tanpa skill (mis. Crabman).")]
+        [SerializeField] private UnitClassDefinition unitClass;
+
+        [Tooltip("Level unit: node skill tree dengan Required Level <= angka ini terbuka.")]
+        [SerializeField, Range(1, 10)] private int level = 3;
+
+        [Header("Objek Pasang (Deployable)")]
+        [Tooltip("true = objek yang dipasang skill (turret/decoy): tidak bisa dipilih, tidak dihitung menang/kalah.")]
+        [SerializeField] private bool isDeployable;
+
+        [Tooltip("Pengali prioritas sasaran AI lawan (Decoy = 3: AI lebih suka menembak hologram ini).")]
+        [SerializeField, Min(0f)] private float targetPriority = 1f;
+
         [Header("Gerak (visual)")]
         [Tooltip("Kecepatan jalan di dunia (unit/detik).")]
         [SerializeField, Min(0.1f)] private float moveSpeed = 5f;
@@ -48,6 +63,10 @@ namespace TurnBasedTactics.Data
         public WeaponDefinition PrimaryWeapon => primaryWeapon;
         public BodyPlanDefinition BodyPlan => bodyPlan;
         public ItemLoadout[] StartingItems => startingItems;
+        public UnitClassDefinition UnitClass => unitClass;
+        public int Level => level;
+        public bool IsDeployable => isDeployable;
+        public float TargetPriority => targetPriority;
         public float MoveSpeed => moveSpeed;
         public float TurnSharpness => turnSharpness;
     }
