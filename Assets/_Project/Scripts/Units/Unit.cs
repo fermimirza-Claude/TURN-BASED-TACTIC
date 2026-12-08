@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TurnBasedTactics.Combat;
 using TurnBasedTactics.Data;
 using TurnBasedTactics.Grid;
 using TurnBasedTactics.Pathfinding;
@@ -16,7 +17,7 @@ namespace TurnBasedTactics.Units
     ///   Biaya AP sebuah jalur = ceil(biayaJalur * MoveCostMultiplier / pointPerAP).
     ///   MoveCostMultiplier disiapkan untuk limb system (kaki rusak = gerak lebih mahal).
     /// </summary>
-    public class Unit : MonoBehaviour, IGridOccupant
+    public class Unit : MonoBehaviour, IGridOccupant, IDamageable
     {
         private static readonly List<Unit> allUnits = new List<Unit>();
 
@@ -25,6 +26,13 @@ namespace TurnBasedTactics.Units
 
         /// <summary>Dipanggil saat AP unit mana pun berubah.</summary>
         public static event Action<Unit> OnAnyActionPointsChanged;
+
+        /// <summary>Dipanggil saat unit mana pun mati.</summary>
+        public static event Action<Unit> OnAnyUnitDied;
+
+        /// <summary>Parameter: unit, damage yang diterima.</summary>
+        public event Action<Unit, int> OnDamaged;
+        public event Action<Unit> OnDied;
 
         public event Action<Unit> OnActionPointsChanged;
         public event Action<Unit> OnMoveStarted;
@@ -36,6 +44,8 @@ namespace TurnBasedTactics.Units
         [SerializeField] private bool isEnemy;
 
         private int actionPoints;
+        private int hitPoints;
+        private Collider cachedCollider;
         private GridPosition gridPosition;
         private bool isRegistered;
 
@@ -52,11 +62,20 @@ namespace TurnBasedTactics.Units
         public int ActionPoints => actionPoints;
         public int MaxActionPoints => definition != null ? definition.MaxActionPoints : 4;
         public GridPosition GridPosition => gridPosition;
+        public int HitPoints => hitPoints;
+        public int MaxHitPoints => definition != null ? definition.MaxHitPoints : 100;
+        public bool IsDead => hitPoints <= 0;
+        public WeaponDefinition Weapon => definition != null ? definition.PrimaryWeapon : null;
+
+        /// <summary>Collider badan (di-cache), dipakai proyektil untuk mengabaikan penembaknya sendiri.</summary>
+        public Collider BodyCollider => cachedCollider;
 
         /// <summary>Pengali biaya gerak (1 = normal). Akan diubah oleh limb system (kaki rusak).</summary>
         public float MoveCostMultiplier { get; set; } = 1f;
 
-        public string OccupantName => definition != null ? $"{definition.DisplayName}\n{actionPoints} AP" : name;
+        public string OccupantName => definition != null
+            ? $"{definition.DisplayName}\n{actionPoints} AP | {hitPoints} HP"
+            : name;
         public Transform OccupantTransform => transform;
 
         /// <summary>Movement point yang didapat dari 1 AP.</summary>
@@ -73,6 +92,11 @@ namespace TurnBasedTactics.Units
             allUnits.Remove(this);
         }
 
+        private void Awake()
+        {
+            cachedCollider = GetComponent<Collider>();
+        }
+
         private void Start()
         {
             if (definition == null)
@@ -81,6 +105,7 @@ namespace TurnBasedTactics.Units
             }
 
             actionPoints = MaxActionPoints;
+            hitPoints = MaxHitPoints;
 
             LevelGrid levelGrid = LevelGrid.Instance;
             gridPosition = levelGrid.GetGridPosition(transform.position);
@@ -163,6 +188,48 @@ namespace TurnBasedTactics.Units
             {
                 LevelGrid.Instance.NotifyGridObjectChanged(gridPosition);
             }
+        }
+
+        // ------------------------------------------------------------------
+        // Damage
+        // ------------------------------------------------------------------
+
+        public void TakeDamage(int amount, Vector3 hitPoint, Vector3 hitDirection)
+        {
+            if (IsDead || amount <= 0)
+            {
+                return;
+            }
+
+            hitPoints = Mathf.Max(0, hitPoints - amount);
+            OnDamaged?.Invoke(this, amount);
+            Debug.Log($"[Unit] '{name}' kena {amount} damage, sisa {hitPoints}/{MaxHitPoints} HP.");
+
+            if (hitPoints == 0)
+            {
+                Die();
+            }
+            else if (isRegistered && LevelGrid.Instance != null)
+            {
+                LevelGrid.Instance.NotifyGridObjectChanged(gridPosition);
+            }
+        }
+
+        private void Die()
+        {
+            Debug.Log($"[Unit] '{name}' tewas.");
+
+            if (isRegistered && LevelGrid.Instance != null)
+            {
+                LevelGrid.Instance.RemoveOccupantAtGridPosition(gridPosition, this);
+                isRegistered = false;
+            }
+
+            OnDied?.Invoke(this);
+            OnAnyUnitDied?.Invoke(this);
+
+            // Nonaktifkan (bukan Destroy) supaya nanti bisa diganti ragdoll/efek mati dari pool.
+            gameObject.SetActive(false);
         }
 
         // ------------------------------------------------------------------

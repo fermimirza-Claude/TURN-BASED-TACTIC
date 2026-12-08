@@ -21,6 +21,13 @@ namespace TurnBasedTactics.Data
         [Tooltip("Berapa tile lurus yang bisa ditempuh dengan 1 AP. Gerak diagonal lebih mahal (x1.4).")]
         [SerializeField, Min(1)] private int tilesPerActionPoint = 3;
 
+        [Header("Tempur")]
+        [Tooltip("Hit point maksimum (limb system di tahap berikutnya akan memecahnya per bagian tubuh).")]
+        [SerializeField, Min(1)] private int maxHitPoints = 100;
+
+        [Tooltip("Senjata utama unit.")]
+        [SerializeField] private WeaponDefinition primaryWeapon;
+
         [Header("Gerak (visual)")]
         [Tooltip("Kecepatan jalan di dunia (unit/detik).")]
         [SerializeField, Min(0.1f)] private float moveSpeed = 5f;
@@ -31,6 +38,8 @@ namespace TurnBasedTactics.Data
         public string DisplayName => displayName;
         public int MaxActionPoints => maxActionPoints;
         public int TilesPerActionPoint => tilesPerActionPoint;
+        public int MaxHitPoints => maxHitPoints;
+        public WeaponDefinition PrimaryWeapon => primaryWeapon;
         public float MoveSpeed => moveSpeed;
         public float TurnSharpness => turnSharpness;
     }

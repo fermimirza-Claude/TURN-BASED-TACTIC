@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using TurnBasedTactics.CameraSystem;
+using TurnBasedTactics.Combat;
 using TurnBasedTactics.Core;
 using TurnBasedTactics.Grid;
 using TurnBasedTactics.InputHandling;
@@ -164,6 +165,7 @@ namespace TurnBasedTactics.Actions
                 if (tappedUnit.IsEnemy)
                 {
                     OnEnemyTapped?.Invoke(tappedUnit);
+                    TryStartAim(tappedUnit);
                 }
                 else if (tappedUnit != selectedUnit)
                 {
@@ -257,6 +259,39 @@ namespace TurnBasedTactics.Actions
             });
 
             ClearPreview();
+        }
+
+        private void TryStartAim(Unit enemy)
+        {
+            FreeAimController aim = FreeAimController.Instance;
+            if (aim == null || selectedUnit == null)
+            {
+                return;
+            }
+
+            if (!aim.CanShoot(selectedUnit))
+            {
+                Debug.Log("[UnitActionSystem] AP tidak cukup untuk menembak.");
+                return;
+            }
+
+            ClearPreview();
+            SetBusy(true);
+            gridVisual.ClearOverlay();
+            gridVisual.SetSelected(null);
+
+            bool started = aim.StartAim(selectedUnit, enemy, () =>
+            {
+                SetBusy(false);
+                RefreshReachable();
+                RefreshVisual();
+            });
+
+            if (!started)
+            {
+                SetBusy(false);
+                RefreshVisual();
+            }
         }
 
         private void SetBusy(bool value)

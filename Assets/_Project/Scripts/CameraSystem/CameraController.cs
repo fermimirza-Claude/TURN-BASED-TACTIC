@@ -92,11 +92,23 @@ namespace TurnBasedTactics.CameraSystem
         private float currentYaw;
         private float currentDistance;
 
+        [Header("Override (mode bidik)")]
+        [Tooltip("Kecepatan transisi ke/dari kamera bidik (per detik).")]
+        [SerializeField, Min(0.1f)] private float overrideBlendSpeed = 4f;
+
+        private bool overrideActive;
+        private float overrideWeight;
+        private Vector3 overridePosition;
+        private Quaternion overrideRotation;
+
         private Camera cachedCamera;
         private bool hasBounds;
         private Bounds pivotBounds;
 
         public Camera Camera => cachedCamera;
+
+        /// <summary>True selama kamera dikendalikan sistem lain (mis. FreeAimController).</summary>
+        public bool IsOverridden => overrideActive;
 
         private void Awake()
         {
@@ -165,7 +177,8 @@ namespace TurnBasedTactics.CameraSystem
         {
             float deltaTime = Time.unscaledDeltaTime; // kamera tetap responsif walau game di-pause (timeScale 0)
 
-            if (input != null)
+            // Saat mode bidik, input kamera taktis dimatikan (drag dipakai untuk membidik).
+            if (input != null && !overrideActive && overrideWeight <= 0f)
             {
                 HandlePan(deltaTime);
                 HandleRotation(deltaTime);
@@ -175,6 +188,41 @@ namespace TurnBasedTactics.CameraSystem
             ClampTarget();
             Smooth(deltaTime);
             ApplyTransform();
+            ApplyOverride(deltaTime);
+        }
+
+        /// <summary>
+        /// Ambil alih pose kamera (posisi & rotasi dunia). Dipanggil tiap frame selama mode bidik.
+        /// Transisi masuk/keluar di-blend dengan bobot 0..1 supaya tidak meloncat.
+        /// </summary>
+        public void SetOverridePose(Vector3 worldPosition, Quaternion worldRotation)
+        {
+            overrideActive = true;
+            overridePosition = worldPosition;
+            overrideRotation = worldRotation;
+        }
+
+        public void ClearOverride()
+        {
+            overrideActive = false;
+        }
+
+        private void ApplyOverride(float deltaTime)
+        {
+            float targetWeight = overrideActive ? 1f : 0f;
+            overrideWeight = Mathf.MoveTowards(overrideWeight, targetWeight, overrideBlendSpeed * deltaTime);
+            if (overrideWeight <= 0f)
+            {
+                return;
+            }
+
+            // SmoothStep membuat awal & akhir transisi lebih halus daripada linear.
+            float t = Mathf.SmoothStep(0f, 1f, overrideWeight);
+
+            // ApplyTransform barusan menaruh kamera di pose taktis; campur dengan pose override.
+            cameraTransform.SetPositionAndRotation(
+                Vector3.Lerp(cameraTransform.position, overridePosition, t),
+                Quaternion.Slerp(cameraTransform.rotation, overrideRotation, t));
         }
 
         // ------------------------------------------------------------------

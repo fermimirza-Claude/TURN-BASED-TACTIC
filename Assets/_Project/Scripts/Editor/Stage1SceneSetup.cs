@@ -212,7 +212,7 @@ namespace TurnBasedTactics.EditorTools
         // ------------------------------------------------------------------
 
         /// <summary>Isi slot layer di ProjectSettings/TagManager.asset bila masih kosong.</summary>
-        private static void EnsureLayer(int index, string layerName)
+        internal static void EnsureLayer(int index, string layerName)
         {
             Object[] assets = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/TagManager.asset");
             if (assets == null || assets.Length == 0)

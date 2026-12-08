@@ -131,3 +131,34 @@ atau **Tools > Turn Based Tactics > Setup Tahap 3 (Cover & LoS)**). Yang dibuat:
 | Play | Garis dari unit terpilih ke tiap musuh: hijau = terlihat penuh, kuning = sebagian, merah = tertutup |
 | Tap tile di sebelah tembok | Perisai kuning (Half) / biru (Full) di sisi tile + garis LoS dihitung dari posisi tujuan |
 | Tap musuh | Console: `[LoS] ... x/6 titik tubuh terlihat, cover musuh, cover kamu` |
+
+---
+
+# Tahap 4: Free-Aim & Balistik
+
+Setup otomatis: `Scripts/Editor/Stage4SceneSetup.cs` (jalan sekali bila `WD_AssaultRifle.asset` belum ada,
+atau **Tools > Turn Based Tactics > Setup Tahap 4 (Free-Aim)**). Yang dibuat:
+- Layer 8 `Unit`; semua unit dipindah ke layer ini
+- `WeaponDefinition` `WD_AssaultRifle` (2 AP, burst 3 peluru, 30 dmg, spread 2.5°, 70 m/s, jarak 60 m), dipasang ke UnitDefinition
+- HP: Assault 120, Crabman 100
+- `ProjectilePool` (prewarm 12, tracer TrailRenderer) dan `FreeAimController` (Hit Mask = Ground | Obstacle | Unit)
+
+| Script | Fungsi |
+|---|---|
+| `WeaponDefinition` | ScriptableObject data senjata |
+| `IDamageable` / `Unit.TakeDamage` | HP, event OnDamaged/OnDied, unit mati dilepas dari grid |
+| `Projectile` | Peluru tanpa Rigidbody: tiap frame `Physics.Raycast` sepanjang langkah gerak (tidak tembus objek tipis) |
+| `ProjectilePool` | `UnityEngine.Pool.ObjectPool`, tanpa Instantiate saat menembak |
+| `FreeAimController` | Kamera over-shoulder, drag untuk membidik, reticle lingkaran spread, estimasi hit Monte Carlo 48 sampel, burst coroutine |
+| `CameraController.SetOverridePose` | Blend halus antara kamera taktis dan kamera bidik |
+
+## Tes
+| Cek | Hasil |
+|---|---|
+| Tap musuh | Kamera zoom ke bahu unit, reticle muncul, info "Estimasi kena ~X%" |
+| Drag layar | Reticle bergeser, estimasi berubah |
+| TEMBAK / Space | 3 tracer, AP berkurang 2, console `kena 30 damage` |
+| BATAL / Escape | Kembali ke kamera taktis, AP tidak berkurang |
+
+Catatan Android: estimasi hit memakai 48 raycast **hanya saat bidikan berubah**, bukan tiap frame.
+Peluru memakai raycast per langkah (lebih murah dari Rigidbody + continuous collision di mobile).

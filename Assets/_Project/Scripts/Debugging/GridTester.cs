@@ -1,3 +1,4 @@
+using TurnBasedTactics.Actions;
 using TurnBasedTactics.CameraSystem;
 using TurnBasedTactics.Grid;
 using TurnBasedTactics.InputHandling;
@@ -56,8 +57,11 @@ namespace TurnBasedTactics.Debugging
                 return;
             }
 
+            // Hover dimatikan saat unit bergerak / mode bidik.
+            bool busy = UnitActionSystem.Instance != null && UnitActionSystem.Instance.IsBusy;
+
             // Hover hanya bermakna untuk mouse. Satu Plane.Raycast per frame: sangat murah, tanpa alokasi.
-            if (input.IsUsingMouse && levelGrid.TryGetGridPositionFromScreen(targetCamera, input.PointerPosition, out GridPosition hovered))
+            if (!busy && input.IsUsingMouse && levelGrid.TryGetGridPositionFromScreen(targetCamera, input.PointerPosition, out GridPosition hovered))
             {
                 gridVisual.SetHover(hovered);
             }
