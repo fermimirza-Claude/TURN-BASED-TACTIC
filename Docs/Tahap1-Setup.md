@@ -3,6 +3,13 @@
 Proyek: Unity 6000.6, Built-in Render Pipeline, Active Input Handling = **Input Manager (Old)**.
 Script tidak butuh package tambahan (tanpa TextMeshPro, tanpa Input System package).
 
+## Cara cepat (otomatis)
+`Scripts/Editor/Stage1SceneSetup.cs` membangun semuanya sendiri:
+- Saat Unity selesai kompilasi dan `Assets/_Project/Scenes/Battle_Test.unity` belum ada, setup berjalan otomatis.
+- Untuk membangun ulang: menu **Tools > Turn Based Tactics > Setup Tahap 1 Scene**.
+
+Langkah manual di bawah ini menjelaskan apa yang dibuat script tersebut.
+
 ## 1. Layer
 **Edit > Project Settings > Tags and Layers**, isi:
 - User Layer 6: `Ground`
