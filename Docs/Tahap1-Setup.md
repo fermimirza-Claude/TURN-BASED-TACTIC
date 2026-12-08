@@ -75,3 +75,33 @@ Langkah manual di bawah ini menjelaskan apa yang dibuat script tersebut.
 - Grid visual = 1 mesh / 1 draw call; warna di-update hanya saat tile berubah.
 - Label debug (`TextMesh`) = 1 GameObject per tile. Matikan **Show Debug Labels** untuk build.
 - Picking tile memakai `Plane.Raycast` (tanpa Physics) selama map datar.
+
+---
+
+# Tahap 2: Unit, Action Points & Pathfinding A*
+
+Setup otomatis: `Scripts/Editor/Stage2SceneSetup.cs` (jalan sekali bila `UD_Assault.asset` belum ada,
+atau lewat **Tools > Turn Based Tactics > Setup Tahap 2 (Unit & Pathfinding)**). Yang dibuat:
+- `ScriptableObjects/UnitClasses/UD_Assault.asset` dan `ScriptableObjects/Enemies/UD_Crabman.asset`
+- Root `Units`: `Assault_A` (1,1), `Assault_B` (2,0), `Crabman_1` (8,8, musuh)
+- `TurnSystem`, `UnitActionSystem` (terhubung ke CameraRig), `DebugTurnHud`
+- `GridTester` tidak lagi menangani tap (hanya hover)
+
+| Script | Fungsi |
+|---|---|
+| `UnitDefinition` | ScriptableObject: nama, AP maks (4), tile per AP (3), kecepatan |
+| `Unit` | AP, posisi grid, gerak per waypoint, `MoveCostMultiplier` (untuk kaki rusak nanti) |
+| `GridPathfinder` | A* 8 arah (lurus 10, diagonal 14, larangan potong sudut) + flood fill jangkauan, buffer dipakai ulang |
+| `UnitActionSystem` | Tap unit = pilih, tap tile = preview jalur + biaya AP, tap lagi = jalan |
+| `TurnSystem` | Nomor giliran, End Turn mengisi ulang AP |
+| `DebugTurnHud` | HUD IMGUI sementara + tombol END TURN (Enter di Editor) |
+| `ScreenInputBlocker` | Tap di tombol HUD tidak tembus ke grid |
+
+## Tes
+| Cek | Hasil |
+|---|---|
+| Play | Unit biru pertama terpilih otomatis, tile berwarna per AP (biru muda = 1 AP ... ungu = 4 AP) |
+| Tap tile | Jalur kuning + "Gerak: X AP" di HUD |
+| Tap tile yang sama | Unit berjalan, AP berkurang, jangkauan mengecil |
+| Tap unit biru lain | Seleksi pindah, kamera fokus ke unit |
+| END TURN / Enter | Giliran +1, AP semua unit kembali 4 |

@@ -22,7 +22,7 @@ namespace TurnBasedTactics.EditorTools
     [InitializeOnLoad]
     public static class Stage1SceneSetup
     {
-        private const string ScenePath = "Assets/_Project/Scenes/Battle_Test.unity";
+        internal const string ScenePath = "Assets/_Project/Scenes/Battle_Test.unity";
         private const string MaterialFolder = "Assets/_Project/Art/Materials";
         private const string GridMaterialPath = MaterialFolder + "/M_GridTile.mat";
         private const string GroundMaterialPath = MaterialFolder + "/M_Ground.mat";
@@ -77,7 +77,7 @@ namespace TurnBasedTactics.EditorTools
             BuildScene();
         }
 
-        private static void BuildScene()
+        internal static void BuildScene()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
             {
@@ -239,7 +239,7 @@ namespace TurnBasedTactics.EditorTools
             tagManager.ApplyModifiedPropertiesWithoutUndo();
         }
 
-        private static Material CreateOrLoadMaterial(string path, string shaderName, Color color)
+        internal static Material CreateOrLoadMaterial(string path, string shaderName, Color color)
         {
             Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (material != null)

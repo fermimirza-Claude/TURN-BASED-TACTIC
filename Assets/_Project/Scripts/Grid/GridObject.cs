@@ -71,6 +71,12 @@ namespace TurnBasedTactics.Grid
             OnChanged?.Invoke(this);
         }
 
+        /// <summary>Paksa event OnChanged (mis. data occupant berubah tapi occupant-nya sama, seperti AP).</summary>
+        public void NotifyChanged()
+        {
+            OnChanged?.Invoke(this);
+        }
+
         /// <summary>
         /// Teks untuk label debug. Hanya dipanggil saat tile berubah (bukan per frame),
         /// jadi alokasi string di sini tidak membebani GC.

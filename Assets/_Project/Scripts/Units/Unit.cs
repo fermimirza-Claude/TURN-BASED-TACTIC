@@ -1,0 +1,243 @@
+using System;
+using System.Collections.Generic;
+using TurnBasedTactics.Data;
+using TurnBasedTactics.Grid;
+using TurnBasedTactics.Pathfinding;
+using UnityEngine;
+
+namespace TurnBasedTactics.Units
+{
+    /// <summary>
+    /// Unit di medan tempur: pemilik Action Points (AP), posisi grid, dan gerak sepanjang jalur.
+    /// Logika gerak murni di sini; keputusan "mau ke mana" ada di UnitActionSystem (pemain) atau AI (nanti).
+    ///
+    /// Aturan AP gerak:
+    ///   1 AP = TilesPerActionPoint * 10 movement point (lurus 10, diagonal 14).
+    ///   Biaya AP sebuah jalur = ceil(biayaJalur * MoveCostMultiplier / pointPerAP).
+    ///   MoveCostMultiplier disiapkan untuk limb system (kaki rusak = gerak lebih mahal).
+    /// </summary>
+    public class Unit : MonoBehaviour, IGridOccupant
+    {
+        private static readonly List<Unit> allUnits = new List<Unit>();
+
+        /// <summary>Semua unit aktif di Scene (registry ringan, tanpa FindObjectsOfType).</summary>
+        public static IReadOnlyList<Unit> AllUnits => allUnits;
+
+        /// <summary>Dipanggil saat AP unit mana pun berubah.</summary>
+        public static event Action<Unit> OnAnyActionPointsChanged;
+
+        public event Action<Unit> OnActionPointsChanged;
+        public event Action<Unit> OnMoveStarted;
+        public event Action<Unit> OnMoveFinished;
+
+        [SerializeField] private UnitDefinition definition;
+
+        [Tooltip("Centang untuk unit musuh (tidak bisa dipilih pemain).")]
+        [SerializeField] private bool isEnemy;
+
+        private int actionPoints;
+        private GridPosition gridPosition;
+        private bool isRegistered;
+
+        // Gerak: daftar waypoint dunia dipakai ulang supaya tidak alokasi setiap kali bergerak.
+        private readonly List<Vector3> waypoints = new List<Vector3>(32);
+        private readonly List<GridPosition> waypointGrid = new List<GridPosition>(32);
+        private int waypointIndex;
+        private bool isMoving;
+        private Action onMoveComplete;
+
+        public UnitDefinition Definition => definition;
+        public bool IsEnemy => isEnemy;
+        public bool IsMoving => isMoving;
+        public int ActionPoints => actionPoints;
+        public int MaxActionPoints => definition != null ? definition.MaxActionPoints : 4;
+        public GridPosition GridPosition => gridPosition;
+
+        /// <summary>Pengali biaya gerak (1 = normal). Akan diubah oleh limb system (kaki rusak).</summary>
+        public float MoveCostMultiplier { get; set; } = 1f;
+
+        public string OccupantName => definition != null ? $"{definition.DisplayName}\n{actionPoints} AP" : name;
+        public Transform OccupantTransform => transform;
+
+        /// <summary>Movement point yang didapat dari 1 AP.</summary>
+        public int MovePointsPerActionPoint =>
+            (definition != null ? definition.TilesPerActionPoint : 3) * GridPathfinder.StraightCost;
+
+        private void OnEnable()
+        {
+            allUnits.Add(this);
+        }
+
+        private void OnDisable()
+        {
+            allUnits.Remove(this);
+        }
+
+        private void Start()
+        {
+            if (definition == null)
+            {
+                Debug.LogWarning($"Unit '{name}' belum punya UnitDefinition; memakai nilai default.", this);
+            }
+
+            actionPoints = MaxActionPoints;
+
+            LevelGrid levelGrid = LevelGrid.Instance;
+            gridPosition = levelGrid.GetGridPosition(transform.position);
+
+            // Paskan ke tengah tile, pertahankan tinggi Y (pivot capsule di tengah badan).
+            Vector3 snapped = levelGrid.GetWorldPosition(gridPosition);
+            transform.position = new Vector3(snapped.x, transform.position.y, snapped.z);
+
+            levelGrid.AddOccupantAtGridPosition(gridPosition, this);
+            isRegistered = true;
+            NotifyActionPointsChanged();
+        }
+
+        private void OnDestroy()
+        {
+            if (isRegistered && LevelGrid.Instance != null)
+            {
+                LevelGrid.Instance.RemoveOccupantAtGridPosition(gridPosition, this);
+            }
+        }
+
+        private void Update()
+        {
+            if (isMoving)
+            {
+                TickMovement(Time.deltaTime);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Action Points
+        // ------------------------------------------------------------------
+
+        /// <summary>Biaya movement point maksimum yang masih bisa dibayar dengan AP tersisa.</summary>
+        public int GetMaxMoveCost()
+        {
+            // Dibagi multiplier: kaki rusak (x2) = jangkauan efektif setengahnya.
+            return Mathf.FloorToInt(actionPoints * MovePointsPerActionPoint / Mathf.Max(0.01f, MoveCostMultiplier));
+        }
+
+        /// <summary>Konversi biaya jalur (movement point) ke AP, dibulatkan ke atas.</summary>
+        public int GetActionPointCostForPath(int pathCost)
+        {
+            if (pathCost <= 0)
+            {
+                return 0;
+            }
+
+            float scaledCost = pathCost * MoveCostMultiplier;
+            return Mathf.CeilToInt(scaledCost / MovePointsPerActionPoint);
+        }
+
+        public bool CanSpendActionPoints(int amount) => amount >= 0 && actionPoints >= amount;
+
+        public bool TrySpendActionPoints(int amount)
+        {
+            if (!CanSpendActionPoints(amount))
+            {
+                return false;
+            }
+
+            actionPoints -= amount;
+            NotifyActionPointsChanged();
+            return true;
+        }
+
+        public void ResetActionPoints()
+        {
+            actionPoints = MaxActionPoints;
+            NotifyActionPointsChanged();
+        }
+
+        private void NotifyActionPointsChanged()
+        {
+            OnActionPointsChanged?.Invoke(this);
+            OnAnyActionPointsChanged?.Invoke(this);
+
+            // Label debug membaca OccupantName (berisi AP), jadi minta tile-nya refresh.
+            if (isRegistered && LevelGrid.Instance != null)
+            {
+                LevelGrid.Instance.NotifyGridObjectChanged(gridPosition);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Gerak
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Jalan mengikuti jalur grid (path[0] = posisi sekarang). AP TIDAK dipotong di sini;
+        /// pemanggil (action) yang memotong AP supaya aturan biaya ada di satu tempat.
+        /// </summary>
+        public void MoveAlongPath(IReadOnlyList<GridPosition> path, Action onComplete)
+        {
+            if (path == null || path.Count < 2)
+            {
+                onComplete?.Invoke();
+                return;
+            }
+
+            LevelGrid levelGrid = LevelGrid.Instance;
+            waypoints.Clear();
+            waypointGrid.Clear();
+
+            // Lewati index 0 (posisi saat ini).
+            for (int i = 1; i < path.Count; i++)
+            {
+                Vector3 world = levelGrid.GetWorldPosition(path[i]);
+                waypoints.Add(new Vector3(world.x, transform.position.y, world.z));
+                waypointGrid.Add(path[i]);
+            }
+
+            waypointIndex = 0;
+            onMoveComplete = onComplete;
+            isMoving = true;
+            OnMoveStarted?.Invoke(this);
+        }
+
+        private void TickMovement(float deltaTime)
+        {
+            Vector3 target = waypoints[waypointIndex];
+            Vector3 toTarget = target - transform.position;
+            float speed = definition != null ? definition.MoveSpeed : 5f;
+            float step = speed * deltaTime;
+
+            // Hadapkan unit ke arah jalan dengan Slerp eksponensial (independen frame rate).
+            Vector3 flatDirection = new Vector3(toTarget.x, 0f, toTarget.z);
+            if (flatDirection.sqrMagnitude > 0.0001f)
+            {
+                float sharpness = definition != null ? definition.TurnSharpness : 15f;
+                Quaternion look = Quaternion.LookRotation(flatDirection);
+                transform.rotation = Quaternion.Slerp(transform.rotation, look, 1f - Mathf.Exp(-sharpness * deltaTime));
+            }
+
+            if (toTarget.sqrMagnitude <= step * step)
+            {
+                // Sampai di waypoint: tempel ke titik, update occupancy grid per tile
+                // (supaya unit lain/overwatch nanti tahu posisi real-time).
+                transform.position = target;
+                GridPosition reached = waypointGrid[waypointIndex];
+                LevelGrid.Instance.MoveOccupant(this, gridPosition, reached);
+                gridPosition = reached;
+
+                waypointIndex++;
+                if (waypointIndex >= waypoints.Count)
+                {
+                    isMoving = false;
+                    Action callback = onMoveComplete;
+                    onMoveComplete = null;
+                    OnMoveFinished?.Invoke(this);
+                    callback?.Invoke();
+                }
+
+                return;
+            }
+
+            transform.position += toTarget.normalized * step;
+        }
+    }
+}

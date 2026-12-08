@@ -16,6 +16,9 @@ namespace TurnBasedTactics.Debugging
         [SerializeField] private CameraController cameraController;
         [SerializeField] private bool logToConsole = true;
 
+        [Tooltip("Matikan bila UnitActionSystem yang menangani tap (Tahap 2+). Hover tetap aktif.")]
+        [SerializeField] private bool handleTap = true;
+
         private TacticalInputReader input;
         private LevelGrid levelGrid;
         private GridSystemVisual gridVisual;
@@ -66,6 +69,11 @@ namespace TurnBasedTactics.Debugging
 
         private void HandleTap(Vector2 screenPosition)
         {
+            if (!handleTap || ScreenInputBlocker.IsBlocked(screenPosition))
+            {
+                return;
+            }
+
             if (!levelGrid.TryGetGridPositionFromScreen(targetCamera, screenPosition, out GridPosition gridPosition))
             {
                 if (gridVisual != null)

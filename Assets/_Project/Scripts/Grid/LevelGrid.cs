@@ -175,6 +175,15 @@ namespace TurnBasedTactics.Grid
             AddOccupantAtGridPosition(to, occupant);
         }
 
+        /// <summary>Minta subscriber (visual/label) me-refresh satu tile.</summary>
+        public void NotifyGridObjectChanged(GridPosition gridPosition)
+        {
+            if (gridSystem.TryGetGridObject(gridPosition, out GridObject gridObject))
+            {
+                gridObject.NotifyChanged();
+            }
+        }
+
         // ------------------------------------------------------------------
         // Query
         // ------------------------------------------------------------------

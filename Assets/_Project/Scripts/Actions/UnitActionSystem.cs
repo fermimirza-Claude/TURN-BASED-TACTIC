@@ -1,0 +1,373 @@
+using System;
+using System.Collections.Generic;
+using TurnBasedTactics.CameraSystem;
+using TurnBasedTactics.Core;
+using TurnBasedTactics.Grid;
+using TurnBasedTactics.InputHandling;
+using TurnBasedTactics.Pathfinding;
+using TurnBasedTactics.Units;
+using UnityEngine;
+
+namespace TurnBasedTactics.Actions
+{
+    /// <summary>
+    /// Mengatur interaksi pemain dengan unit (ramah layar sentuh):
+    ///   1. Tap unit pemain          -> pilih unit, tampilkan jangkauan gerak berwarna per AP.
+    ///   2. Tap tile dalam jangkauan -> preview jalur + biaya AP (belum bergerak).
+    ///   3. Tap tile yang SAMA lagi  -> konfirmasi, AP dipotong, unit berjalan.
+    /// Pola "tap dua kali untuk konfirmasi" mencegah salah gerak karena jari tidak presisi di HP.
+    ///
+    /// Semua tampilan lewat GridSystemVisual; UI (HUD) bisa subscribe ke event di sini.
+    /// </summary>
+    public class UnitActionSystem : MonoBehaviour
+    {
+        public static UnitActionSystem Instance { get; private set; }
+
+        public event Action<Unit> OnSelectedUnitChanged;
+        public event Action<bool> OnBusyChanged;
+
+        /// <summary>Parameter: biaya AP jalur yang sedang di-preview (0 = tidak ada preview).</summary>
+        public event Action<int> OnPathPreviewChanged;
+
+        [SerializeField] private CameraController cameraController;
+
+        [Tooltip("Geser kamera ke unit yang dipilih.")]
+        [SerializeField] private bool focusCameraOnSelect = true;
+
+        [Header("Warna Jangkauan per AP (index 0 = 1 AP)")]
+        [SerializeField] private Color[] actionPointBandColors =
+        {
+            new Color(0.2f, 0.75f, 1f, 0.45f),
+            new Color(0.2f, 0.45f, 1f, 0.45f),
+            new Color(0.45f, 0.3f, 1f, 0.45f),
+            new Color(0.7f, 0.25f, 0.9f, 0.45f)
+        };
+
+        [SerializeField] private Color pathPreviewColor = new Color(1f, 0.85f, 0.15f, 0.75f);
+
+        private TacticalInputReader input;
+        private LevelGrid levelGrid;
+        private GridSystemVisual gridVisual;
+        private GridPathfinder pathfinder;
+        private Camera targetCamera;
+
+        private Unit selectedUnit;
+        private bool isBusy;
+        private bool hasPreview;
+        private GridPosition previewTarget;
+        private int previewActionPointCost;
+
+        // Buffer yang dipakai ulang (tanpa alokasi per tap).
+        private readonly List<GridPosition> reachable = new List<GridPosition>(256);
+        private readonly HashSet<GridPosition> reachableSet = new HashSet<GridPosition>();
+        private readonly List<GridPosition> previewPath = new List<GridPosition>(64);
+        private readonly List<List<GridPosition>> bands = new List<List<GridPosition>>();
+
+        public Unit SelectedUnit => selectedUnit;
+        public bool IsBusy => isBusy;
+
+        private void Awake()
+        {
+            Instance = this;
+        }
+
+        private void Start()
+        {
+            input = TacticalInputReader.Instance;
+            levelGrid = LevelGrid.Instance;
+            gridVisual = GridSystemVisual.Instance;
+
+            if (input == null || levelGrid == null || gridVisual == null)
+            {
+                Debug.LogError("UnitActionSystem: butuh TacticalInputReader, LevelGrid, dan GridSystemVisual di Scene.", this);
+                enabled = false;
+                return;
+            }
+
+            targetCamera = cameraController != null && cameraController.Camera != null ? cameraController.Camera : Camera.main;
+            pathfinder = new GridPathfinder(levelGrid);
+
+            input.OnTap += HandleTap;
+            Unit.OnAnyActionPointsChanged += HandleAnyActionPointsChanged;
+            levelGrid.OnGridObjectChanged += HandleGridObjectChanged;
+            if (TurnSystem.Instance != null)
+            {
+                TurnSystem.Instance.OnTurnChanged += HandleTurnChanged;
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (input != null)
+            {
+                input.OnTap -= HandleTap;
+            }
+
+            Unit.OnAnyActionPointsChanged -= HandleAnyActionPointsChanged;
+
+            if (levelGrid != null)
+            {
+                levelGrid.OnGridObjectChanged -= HandleGridObjectChanged;
+            }
+
+            if (TurnSystem.Instance != null)
+            {
+                TurnSystem.Instance.OnTurnChanged -= HandleTurnChanged;
+            }
+
+            if (Instance == this)
+            {
+                Instance = null;
+            }
+        }
+
+        private void Update()
+        {
+            // Pilih unit pemain pertama secara otomatis setelah semua Unit.Start selesai mendaftar.
+            if (selectedUnit == null && !isBusy)
+            {
+                IReadOnlyList<Unit> units = Unit.AllUnits;
+                for (int i = 0; i < units.Count; i++)
+                {
+                    if (!units[i].IsEnemy)
+                    {
+                        SelectUnit(units[i]);
+                        break;
+                    }
+                }
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Input
+        // ------------------------------------------------------------------
+
+        private void HandleTap(Vector2 screenPosition)
+        {
+            if (isBusy || ScreenInputBlocker.IsBlocked(screenPosition) || !levelGrid.TryGetGridPositionFromScreen(targetCamera, screenPosition, out GridPosition tapped))
+            {
+                return;
+            }
+
+            // Tap di unit?
+            if (levelGrid.GetOccupant(tapped) is Unit tappedUnit)
+            {
+                if (tappedUnit.IsEnemy)
+                {
+                    Debug.Log($"[UnitActionSystem] Musuh '{tappedUnit.name}' di {tapped}. (Aksi tembak hadir di tahap berikutnya.)");
+                }
+                else if (tappedUnit != selectedUnit)
+                {
+                    SelectUnit(tappedUnit);
+                }
+
+                return;
+            }
+
+            if (selectedUnit == null)
+            {
+                return;
+            }
+
+            if (hasPreview && previewTarget == tapped)
+            {
+                ConfirmMove();
+            }
+            else if (reachableSet.Contains(tapped))
+            {
+                PreviewPath(tapped);
+            }
+            else
+            {
+                ClearPreview();
+                RefreshVisual();
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Seleksi & gerak
+        // ------------------------------------------------------------------
+
+        public void SelectUnit(Unit unit)
+        {
+            selectedUnit = unit;
+            ClearPreview();
+            RefreshReachable();
+            RefreshVisual();
+
+            if (unit != null && focusCameraOnSelect && cameraController != null)
+            {
+                cameraController.FocusOn(unit.transform.position);
+            }
+
+            OnSelectedUnitChanged?.Invoke(unit);
+        }
+
+        private void PreviewPath(GridPosition target)
+        {
+            if (!pathfinder.TryFindPath(selectedUnit.GridPosition, target, selectedUnit, previewPath, out int pathCost,
+                    selectedUnit.GetMaxMoveCost()))
+            {
+                ClearPreview();
+                RefreshVisual();
+                return;
+            }
+
+            hasPreview = true;
+            previewTarget = target;
+            previewActionPointCost = selectedUnit.GetActionPointCostForPath(pathCost);
+
+            RefreshVisual();
+            OnPathPreviewChanged?.Invoke(previewActionPointCost);
+            Debug.Log($"[UnitActionSystem] Preview ke {target}: {previewPath.Count - 1} langkah, biaya {pathCost} MP = {previewActionPointCost} AP. Tap lagi untuk bergerak.");
+        }
+
+        private void ConfirmMove()
+        {
+            Unit unit = selectedUnit;
+            if (!unit.TrySpendActionPoints(previewActionPointCost))
+            {
+                Debug.Log("[UnitActionSystem] AP tidak cukup.");
+                return;
+            }
+
+            SetBusy(true);
+            gridVisual.ClearOverlay();
+            gridVisual.SetSelected(null);
+
+            // MoveAlongPath menyalin jalur ke buffer internal Unit, jadi previewPath aman dibersihkan.
+            unit.MoveAlongPath(previewPath, () =>
+            {
+                SetBusy(false);
+                if (selectedUnit == unit)
+                {
+                    RefreshReachable();
+                    RefreshVisual();
+                }
+            });
+
+            ClearPreview();
+        }
+
+        private void SetBusy(bool value)
+        {
+            isBusy = value;
+            OnBusyChanged?.Invoke(value);
+        }
+
+        private void ClearPreview()
+        {
+            bool had = hasPreview;
+            hasPreview = false;
+            previewPath.Clear();
+            previewActionPointCost = 0;
+            if (had)
+            {
+                OnPathPreviewChanged?.Invoke(0);
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Jangkauan & visual
+        // ------------------------------------------------------------------
+
+        private void RefreshReachable()
+        {
+            reachable.Clear();
+            reachableSet.Clear();
+
+            if (selectedUnit == null || selectedUnit.IsMoving)
+            {
+                return;
+            }
+
+            pathfinder.GetReachablePositions(selectedUnit.GridPosition, selectedUnit.GetMaxMoveCost(), selectedUnit, reachable);
+            for (int i = 0; i < reachable.Count; i++)
+            {
+                reachableSet.Add(reachable[i]);
+            }
+        }
+
+        private void RefreshVisual()
+        {
+            gridVisual.ClearOverlay();
+
+            if (selectedUnit == null || isBusy)
+            {
+                gridVisual.SetSelected(null);
+                return;
+            }
+
+            // Kelompokkan tile berdasarkan berapa AP yang dibutuhkan (1 AP, 2 AP, ...).
+            // Biaya dihitung ulang dari flood fill terakhir; jalankan flood fill lagi bila
+            // pencarian terakhir adalah A* preview.
+            pathfinder.GetReachablePositions(selectedUnit.GridPosition, selectedUnit.GetMaxMoveCost(), selectedUnit, reachable);
+
+            int maxAp = selectedUnit.MaxActionPoints;
+            while (bands.Count < maxAp)
+            {
+                bands.Add(new List<GridPosition>(64));
+            }
+
+            for (int b = 0; b < bands.Count; b++)
+            {
+                bands[b].Clear();
+            }
+
+            for (int i = 0; i < reachable.Count; i++)
+            {
+                int cost = pathfinder.GetCostFromLastSearch(reachable[i]);
+                int apCost = selectedUnit.GetActionPointCostForPath(cost);
+                if (apCost >= 1 && apCost <= bands.Count)
+                {
+                    bands[apCost - 1].Add(reachable[i]);
+                }
+            }
+
+            for (int b = 0; b < bands.Count; b++)
+            {
+                if (bands[b].Count > 0)
+                {
+                    Color color = actionPointBandColors.Length > 0
+                        ? actionPointBandColors[Mathf.Min(b, actionPointBandColors.Length - 1)]
+                        : Color.cyan;
+                    gridVisual.ShowOverlay(bands[b], color);
+                }
+            }
+
+            if (hasPreview)
+            {
+                gridVisual.ShowOverlay(previewPath, pathPreviewColor);
+            }
+
+            gridVisual.SetSelected(selectedUnit.GridPosition);
+        }
+
+        private void HandleAnyActionPointsChanged(Unit unit)
+        {
+            if (unit == selectedUnit && !isBusy && !unit.IsMoving)
+            {
+                RefreshReachable();
+                RefreshVisual();
+            }
+        }
+
+        private void HandleGridObjectChanged(GridObject gridObject)
+        {
+            // Obstacle baru (mis. Shift+klik di GridTester) bisa mengubah jangkauan.
+            if (gridObject.IsObstacle && selectedUnit != null && !isBusy && reachableSet.Contains(gridObject.GridPosition))
+            {
+                ClearPreview();
+                RefreshReachable();
+                RefreshVisual();
+            }
+        }
+
+        private void HandleTurnChanged(int turnNumber)
+        {
+            ClearPreview();
+            RefreshReachable();
+            RefreshVisual();
+        }
+    }
+}
