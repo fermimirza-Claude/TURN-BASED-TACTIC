@@ -1,5 +1,6 @@
 using TurnBasedTactics.Actions;
 using TurnBasedTactics.Core;
+using TurnBasedTactics.Data;
 using TurnBasedTactics.InputHandling;
 using TurnBasedTactics.Units;
 using UnityEngine;
@@ -19,12 +20,19 @@ namespace TurnBasedTactics.Debugging
         private GUIStyle buttonStyle;
         private int previewCost;
         private bool subscribed;
+        private string blockedMessage;
+        private float blockedMessageUntil;
 
         private void Update()
         {
             if (!subscribed && UnitActionSystem.Instance != null)
             {
                 UnitActionSystem.Instance.OnPathPreviewChanged += cost => previewCost = cost;
+                UnitActionSystem.Instance.OnActionBlocked += reason =>
+                {
+                    blockedMessage = reason;
+                    blockedMessageUntil = Time.time + 2.5f;
+                };
                 subscribed = true;
             }
 
@@ -32,6 +40,22 @@ namespace TurnBasedTactics.Debugging
             {
                 EndTurn();
             }
+
+#if UNITY_EDITOR
+            // Cheat tes limb system (Editor saja): tombol 1-5 memberi 25 damage ke bagian tubuh unit terpilih.
+            // 1 = Kepala, 2 = Badan, 3 = Tangan Kiri, 4 = Tangan Kanan, 5 = Kaki.
+            Unit selected = UnitActionSystem.Instance != null ? UnitActionSystem.Instance.SelectedUnit : null;
+            if (selected != null && selected.Limbs != null && !UnitActionSystem.Instance.IsBusy)
+            {
+                for (int i = 0; i < BodyPartTypes.Count; i++)
+                {
+                    if (Input.GetKeyDown(KeyCode.Alpha1 + i))
+                    {
+                        selected.Limbs.ApplyDamage((BodyPartType)i, 25, selected.transform.position, Vector3.down);
+                    }
+                }
+            }
+#endif
         }
 
         private void OnDisable()
@@ -65,10 +89,24 @@ namespace TurnBasedTactics.Debugging
             Unit unit = UnitActionSystem.Instance != null ? UnitActionSystem.Instance.SelectedUnit : null;
 
             GUI.Label(new Rect(16, 12, 600, 30), $"Giliran {turn}", labelStyle);
-            if (unit != null)
+            bool busy = UnitActionSystem.Instance != null && UnitActionSystem.Instance.IsBusy;
+
+            // Saat mode bidik, info unit disembunyikan supaya tidak bertumpuk dengan teks FreeAim.
+            if (unit != null && !busy)
             {
                 string name = unit.Definition != null ? unit.Definition.DisplayName : unit.name;
-                GUI.Label(new Rect(16, 42, 600, 30), $"{name}  |  AP {unit.ActionPoints}/{unit.MaxActionPoints}", labelStyle);
+                GUI.Label(new Rect(16, 42, 600, 30), $"{name}  |  AP {unit.ActionPoints}/{unit.MaxActionPoints}  |  HP {unit.HitPoints}/{unit.MaxHitPoints}", labelStyle);
+
+                // Bagian tubuh yang hancur (limb system) + efeknya.
+                if (unit.Limbs != null && unit.Limbs.StatusText.Length > 0)
+                {
+                    GUI.Label(new Rect(16, 102, 700, 30), $"Luka: {unit.Limbs.StatusText}", labelStyle);
+                }
+            }
+
+            if (blockedMessage != null && Time.time < blockedMessageUntil)
+            {
+                GUI.Label(new Rect(16, 132, 700, 30), $"Tidak bisa: {blockedMessage}", labelStyle);
             }
 
             if (previewCost > 0)

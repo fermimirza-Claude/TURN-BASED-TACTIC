@@ -162,3 +162,40 @@ atau **Tools > Turn Based Tactics > Setup Tahap 4 (Free-Aim)**). Yang dibuat:
 
 Catatan Android: estimasi hit memakai 48 raycast **hanya saat bidikan berubah**, bukan tiap frame.
 Peluru memakai raycast per langkah (lebih murah dari Rigidbody + continuous collision di mobile).
+
+---
+
+# Tahap 5: Limb System (Bagian Tubuh)
+
+Setup otomatis: `Scripts/Editor/Stage5SceneSetup.cs` (jalan sekali bila `BP_Humanoid.asset` belum ada,
+atau **Tools > Turn Based Tactics > Setup Tahap 5 (Limb System)**, aman diulang). Yang dibuat:
+- `BodyPlanDefinition` `BP_Humanoid` (Kepala 30 HP x1.5 dmg, Badan 60, Tangan Kiri/Kanan 40, Kaki 50), dipasang ke UD_Assault & UD_Crabman
+- Tiap unit: CapsuleCollider dihapus & capsule disembunyikan, diganti child `Body` berisi 5 primitive
+  (Sphere kepala, Cube badan/tangan/kaki) di layer `Unit`, masing-masing dengan `BodyPart`
+- `UnitLimbs` di root tiap unit
+
+| Script | Fungsi |
+|---|---|
+| `BodyPartType` | Enum Kepala/Badan/Tangan Kiri/Tangan Kanan/Kaki + nama tampilan |
+| `BodyPlanDefinition` | SO: HP & pengali damage per bagian + besar debuff |
+| `BodyPart` | Hitbox (`IDamageable`), meneruskan damage + tipe bagian ke `UnitLimbs`; warna gelap saat hancur (MaterialPropertyBlock) |
+| `UnitLimbs` | HP per bagian, status hancur, debuff, event `OnAnyLimbDamaged` / `OnAnyLimbDisabled` |
+| `WeaponDefinition.RequiresBothArms` | Senjata berat: tidak bisa dipakai bila satu tangan hancur |
+
+Debuff saat hancur: Kaki = biaya AP gerak x2, Tangan = spread x1.5 per tangan (dua tangan = tidak bisa menembak),
+Kepala = spread x1.25, Badan = pendarahan 10 HP tiap awal giliran. Damage ke bagian tubuh juga mengurangi HP total.
+
+## Tes
+| Cek | Hasil |
+|---|---|
+| Bidik musuh | Panel kanan: HP tiap bagian tubuh. Baris 2: estimasi kena per bagian (Kepala x%, Badan y%...) |
+| TEMBAK | Console `[Limb] ... Tangan Kiri kena 30` lalu `[Unit] ... kena 30 damage` |
+| Cheat Editor 1-5 | 25 damage ke Kepala/Badan/Tangan Ki/Tangan Ka/Kaki unit terpilih |
+| Kaki hancur | Jangkauan gerak menyusut; (2,0)→(5,1) jadi 3 AP (normal 2 AP) |
+| Dua tangan hancur | Tap musuh → HUD "Tidak bisa: Kedua tangan hancur" |
+| Badan hancur + END TURN | `berdarah (badan hancur): -10 HP` |
+| Unit terpilih mati | Seleksi otomatis pindah ke unit pemain lain |
+
+Catatan Android: hitbox memakai primitive collider (Sphere/Box), jauh lebih murah dari MeshCollider.
+Pencarian BodyPart saat estimasi memakai array 5 collider (tanpa GetComponent per raycast); teks UI dibangun
+ulang hanya saat bidikan/HP berubah.

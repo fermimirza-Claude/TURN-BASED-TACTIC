@@ -35,7 +35,7 @@ namespace TurnBasedTactics.Combat
         private float remainingRange;
         private int damage;
         private LayerMask hitMask;
-        private Collider ignoredCollider;
+        private Transform ignoredRoot;
         private Action<Projectile, ProjectileHit> onFinished;
         private TrailRenderer trail;
         private bool isFlying;
@@ -46,7 +46,7 @@ namespace TurnBasedTactics.Combat
         }
 
         public void Launch(Vector3 origin, Vector3 direction, float speed, float range, int damageAmount, LayerMask mask,
-            Collider ignore, Action<Projectile, ProjectileHit> finishedCallback)
+            Transform ignore, Action<Projectile, ProjectileHit> finishedCallback)
         {
             transform.position = origin;
             transform.rotation = Quaternion.LookRotation(direction);
@@ -54,7 +54,7 @@ namespace TurnBasedTactics.Combat
             remainingRange = range;
             damage = damageAmount;
             hitMask = mask;
-            ignoredCollider = ignore;
+            ignoredRoot = ignore;
             onFinished = finishedCallback;
             isFlying = true;
 
@@ -80,16 +80,17 @@ namespace TurnBasedTactics.Combat
             Vector3 position = transform.position;
             Vector3 direction = velocity.normalized;
 
-            // Raycast sepanjang langkah frame ini. Bila mengenai collider penembak sendiri,
-            // lanjutkan raycast dari titik itu (maks. 2 kali) supaya peluru tidak berhenti di badan penembak.
-            for (int attempt = 0; attempt < 2; attempt++)
+            // Raycast sepanjang langkah frame ini. Bila mengenai collider penembak sendiri (root atau hitbox
+            // bagian tubuhnya), lanjutkan raycast dari titik itu (maks. 4 kali) supaya peluru tidak berhenti
+            // di badan/tangan penembak.
+            for (int attempt = 0; attempt < 4; attempt++)
             {
                 if (!Physics.Raycast(position, direction, out RaycastHit hit, step, hitMask, QueryTriggerInteraction.Ignore))
                 {
                     break;
                 }
 
-                if (hit.collider == ignoredCollider)
+                if (ignoredRoot != null && hit.collider.transform.IsChildOf(ignoredRoot))
                 {
                     float travelled = hit.distance + 0.01f;
                     position += direction * travelled;

@@ -45,7 +45,7 @@ namespace TurnBasedTactics.Units
 
         private int actionPoints;
         private int hitPoints;
-        private Collider cachedCollider;
+        private UnitLimbs limbs;
         private GridPosition gridPosition;
         private bool isRegistered;
 
@@ -67,15 +67,23 @@ namespace TurnBasedTactics.Units
         public bool IsDead => hitPoints <= 0;
         public WeaponDefinition Weapon => definition != null ? definition.PrimaryWeapon : null;
 
-        /// <summary>Collider badan (di-cache), dipakai proyektil untuk mengabaikan penembaknya sendiri.</summary>
-        public Collider BodyCollider => cachedCollider;
+        /// <summary>Limb system (boleh null bila unit tidak punya hitbox bagian tubuh).</summary>
+        public UnitLimbs Limbs => limbs;
 
-        /// <summary>Pengali biaya gerak (1 = normal). Akan diubah oleh limb system (kaki rusak).</summary>
+        /// <summary>
+        /// True bila collider milik unit ini (root atau hitbox bagian tubuh di child).
+        /// Transform.IsChildOf murah (jalan naik parent) dan tidak alokasi.
+        /// </summary>
+        public bool OwnsCollider(Collider other) => other != null && other.transform.IsChildOf(transform);
+
+        /// <summary>Pengali biaya gerak (1 = normal). Diubah oleh UnitLimbs saat kaki hancur.</summary>
         public float MoveCostMultiplier { get; set; } = 1f;
 
-        public string OccupantName => definition != null
-            ? $"{definition.DisplayName}\n{actionPoints} AP | {hitPoints} HP"
-            : name;
+        public string OccupantName => definition == null
+            ? name
+            : limbs != null && limbs.StatusText.Length > 0
+                ? $"{definition.DisplayName}\n{actionPoints} AP | {hitPoints} HP\n{limbs.StatusText}"
+                : $"{definition.DisplayName}\n{actionPoints} AP | {hitPoints} HP";
         public Transform OccupantTransform => transform;
 
         /// <summary>Movement point yang didapat dari 1 AP.</summary>
@@ -94,7 +102,7 @@ namespace TurnBasedTactics.Units
 
         private void Awake()
         {
-            cachedCollider = GetComponent<Collider>();
+            limbs = GetComponent<UnitLimbs>();
         }
 
         private void Start()

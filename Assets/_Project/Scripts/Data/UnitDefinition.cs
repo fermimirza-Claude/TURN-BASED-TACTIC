@@ -22,8 +22,11 @@ namespace TurnBasedTactics.Data
         [SerializeField, Min(1)] private int tilesPerActionPoint = 3;
 
         [Header("Tempur")]
-        [Tooltip("Hit point maksimum (limb system di tahap berikutnya akan memecahnya per bagian tubuh).")]
+        [Tooltip("Hit point maksimum (HP total; HP per bagian tubuh ada di Body Plan).")]
         [SerializeField, Min(1)] private int maxHitPoints = 100;
+
+        [Tooltip("Denah tubuh (HP per kepala/badan/tangan/kaki + debuff). Kosong = tanpa limb system.")]
+        [SerializeField] private BodyPlanDefinition bodyPlan;
 
         [Tooltip("Senjata utama unit.")]
         [SerializeField] private WeaponDefinition primaryWeapon;
@@ -40,6 +43,7 @@ namespace TurnBasedTactics.Data
         public int TilesPerActionPoint => tilesPerActionPoint;
         public int MaxHitPoints => maxHitPoints;
         public WeaponDefinition PrimaryWeapon => primaryWeapon;
+        public BodyPlanDefinition BodyPlan => bodyPlan;
         public float MoveSpeed => moveSpeed;
         public float TurnSharpness => turnSharpness;
     }

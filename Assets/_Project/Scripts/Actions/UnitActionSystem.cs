@@ -36,6 +36,9 @@ namespace TurnBasedTactics.Actions
         /// <summary>Pemain men-tap unit musuh.</summary>
         public event Action<Unit> OnEnemyTapped;
 
+        /// <summary>Aksi ditolak (mis. AP kurang, tangan hancur). Parameter: alasan untuk ditampilkan UI.</summary>
+        public event Action<string> OnActionBlocked;
+
         [SerializeField] private CameraController cameraController;
 
         [Tooltip("Geser kamera ke unit yang dipilih.")]
@@ -99,6 +102,8 @@ namespace TurnBasedTactics.Actions
 
             input.OnTap += HandleTap;
             Unit.OnAnyActionPointsChanged += HandleAnyActionPointsChanged;
+            UnitLimbs.OnAnyLimbDisabled += HandleAnyLimbDisabled;
+            Unit.OnAnyUnitDied += HandleAnyUnitDied;
             levelGrid.OnGridObjectChanged += HandleGridObjectChanged;
             if (TurnSystem.Instance != null)
             {
@@ -114,6 +119,8 @@ namespace TurnBasedTactics.Actions
             }
 
             Unit.OnAnyActionPointsChanged -= HandleAnyActionPointsChanged;
+            UnitLimbs.OnAnyLimbDisabled -= HandleAnyLimbDisabled;
+            Unit.OnAnyUnitDied -= HandleAnyUnitDied;
 
             if (levelGrid != null)
             {
@@ -269,9 +276,10 @@ namespace TurnBasedTactics.Actions
                 return;
             }
 
-            if (!aim.CanShoot(selectedUnit))
+            if (!aim.CanShoot(selectedUnit, out string reason))
             {
-                Debug.Log("[UnitActionSystem] AP tidak cukup untuk menembak.");
+                Debug.Log($"[UnitActionSystem] Tidak bisa menembak: {reason}.");
+                OnActionBlocked?.Invoke(reason);
                 return;
             }
 
@@ -387,6 +395,46 @@ namespace TurnBasedTactics.Actions
             }
 
             gridVisual.SetSelected(selectedUnit.GridPosition);
+        }
+
+        /// <summary>Kaki hancur mengubah biaya gerak, jadi jangkauan unit terpilih dihitung ulang.</summary>
+        private void HandleAnyLimbDisabled(UnitLimbs limbs, Data.BodyPartType part)
+        {
+            if (limbs.Unit == selectedUnit && !isBusy && !selectedUnit.IsMoving)
+            {
+                ClearPreview();
+                RefreshReachable();
+                RefreshVisual();
+            }
+        }
+
+        /// <summary>Unit terpilih mati: pindah seleksi ke unit pemain lain yang masih hidup (atau kosong).</summary>
+        private void HandleAnyUnitDied(Unit unit)
+        {
+            if (unit != selectedUnit)
+            {
+                // Tile unit lain yang mati jadi kosong: jangkauan unit terpilih bisa berubah.
+                if (selectedUnit != null && !isBusy)
+                {
+                    RefreshReachable();
+                    RefreshVisual();
+                }
+
+                return;
+            }
+
+            Unit next = null;
+            var units = Unit.AllUnits;
+            for (int i = 0; i < units.Count; i++)
+            {
+                if (units[i] != unit && !units[i].IsEnemy && !units[i].IsDead)
+                {
+                    next = units[i];
+                    break;
+                }
+            }
+
+            SelectUnit(next);
         }
 
         private void HandleAnyActionPointsChanged(Unit unit)

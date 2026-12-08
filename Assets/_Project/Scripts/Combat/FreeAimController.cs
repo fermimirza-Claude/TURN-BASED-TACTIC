@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Text;
 using TurnBasedTactics.CameraSystem;
 using TurnBasedTactics.Data;
 using TurnBasedTactics.InputHandling;
@@ -16,6 +17,8 @@ namespace TurnBasedTactics.Combat
     ///   4. "Perkiraan kena" dihitung dengan sampling raycast (Monte Carlo) setiap kali bidikan berubah.
     ///   5. TEMBAK: AP dipotong, peluru burst ditembakkan sebagai proyektil nyata (ProjectilePool).
     ///      Hasil ditentukan fisika: peluru bisa kena tembok, kena target, atau meleset.
+    ///   6. Limb system: estimasi dipecah per bagian tubuh (kepala/badan/tangan/kaki), panel HP bagian tubuh
+    ///      target ditampilkan, dan debuff penembak (tangan/kepala hancur) memperbesar spread.
     /// </summary>
     public class FreeAimController : MonoBehaviour
     {
@@ -78,8 +81,19 @@ namespace TurnBasedTactics.Combat
         private Material reticleMaterial;
         private Vector2[] sampleOffsets;
 
+        // Limb: spread efektif penembak, hitungan sampel per bagian tubuh, dan teks UI yang di-cache
+        // (dibangun ulang hanya saat bidikan/HP berubah, bukan tiap OnGUI, supaya tanpa alokasi per frame).
+        private float effectiveSpreadAngle;
+        private readonly int[] partSampleHits = new int[BodyPartTypes.Count];
+        private Collider aimedCollider;
+        private readonly StringBuilder textBuilder = new StringBuilder(128);
+        private string infoText = string.Empty;
+        private string partEstimateText = string.Empty;
+        private string targetLimbText = string.Empty;
+
         private GUIStyle labelStyle;
         private GUIStyle buttonStyle;
+        private GUIStyle limbStyle;
 
         public bool IsAiming => isAiming;
 
@@ -122,9 +136,25 @@ namespace TurnBasedTactics.Combat
         // API
         // ------------------------------------------------------------------
 
-        public bool CanShoot(Unit unit)
+        public bool CanShoot(Unit unit) => CanShoot(unit, out _);
+
+        /// <summary>Cek AP dan kondisi tangan (limb). reason berisi alasan gagal untuk UI/log.</summary>
+        public bool CanShoot(Unit unit, out string reason)
         {
-            return unit != null && unit.Weapon != null && unit.CanSpendActionPoints(unit.Weapon.ActionPointCost);
+            reason = null;
+            if (unit == null || unit.Weapon == null)
+            {
+                reason = "Tidak ada senjata";
+                return false;
+            }
+
+            if (!unit.CanSpendActionPoints(unit.Weapon.ActionPointCost))
+            {
+                reason = "AP tidak cukup untuk menembak";
+                return false;
+            }
+
+            return unit.Limbs == null || unit.Limbs.CanUseWeapon(unit.Weapon, out reason);
         }
 
         /// <summary>Masuk mode bidik. onFinished dipanggil saat mode bidik selesai (tembak/batal).</summary>
@@ -139,6 +169,10 @@ namespace TurnBasedTactics.Combat
             target = targetUnit;
             weapon = shooterUnit.Weapon;
             onAimFinished = onFinished;
+
+            // Debuff limb penembak (tangan/kepala hancur) memperbesar kerucut sebaran.
+            float spreadMultiplier = shooterUnit.Limbs != null ? shooterUnit.Limbs.SpreadMultiplier : 1f;
+            effectiveSpreadAngle = Mathf.Min(weapon.SpreadAngle * spreadMultiplier, 45f);
             isAiming = true;
             isFiring = false;
 
@@ -151,6 +185,8 @@ namespace TurnBasedTactics.Combat
             aimYaw = Mathf.Atan2(direction.x, direction.z) * Mathf.Rad2Deg;
             aimPitch = -Mathf.Asin(Mathf.Clamp(direction.y, -1f, 1f)) * Mathf.Rad2Deg;
             lastEstimatedDirection = Vector3.zero;
+            aimedCollider = null;
+            RebuildTargetLimbText();
 
             outerCircle.gameObject.SetActive(true);
             innerCircle.gameObject.SetActive(true);
@@ -226,10 +262,10 @@ namespace TurnBasedTactics.Combat
             //    Moncong senjata berada di posisi lain (paralaks bahu), jadi arah peluru dihitung
             //    dari moncong ke titik bidik, bukan arah kamera.
             float range = weapon.MaxRange;
-            aimPoint = Physics.Raycast(cameraPosition, forward, out RaycastHit hit, range, projectileMask, QueryTriggerInteraction.Ignore)
-                && hit.collider != shooter.BodyCollider
-                ? hit.point
-                : cameraPosition + forward * range;
+            bool hasAimHit = Physics.Raycast(cameraPosition, forward, out RaycastHit hit, range, projectileMask,
+                                 QueryTriggerInteraction.Ignore) && !shooter.OwnsCollider(hit.collider);
+            aimPoint = hasAimHit ? hit.point : cameraPosition + forward * range;
+            Collider newAimedCollider = hasAimHit ? hit.collider : null;
 
             muzzlePosition = eye + right * 0.3f + forward * 0.7f;
             Vector3 toAim = aimPoint - muzzlePosition;
@@ -238,34 +274,46 @@ namespace TurnBasedTactics.Combat
 
             // 3) Reticle: lingkaran pada bidang tegak lurus arah tembak di titik bidik.
             //    Jari-jari lingkaran luar = jarak * tan(sudut sebaran) (trigonometri kerucut).
-            float outerRadius = distance * Mathf.Tan(weapon.SpreadAngle * Mathf.Deg2Rad);
+            float outerRadius = distance * Mathf.Tan(effectiveSpreadAngle * Mathf.Deg2Rad);
             Quaternion fireRotation = Quaternion.LookRotation(aimDirection);
             DrawCircle(outerCircle, aimPoint, fireRotation, outerRadius);
             DrawCircle(innerCircle, aimPoint, fireRotation, outerRadius * 0.5f);
 
             // 4) Estimasi persen kena hanya bila arah berubah > ~0.05° (dot < 0.9999996).
-            if (Vector3.Dot(lastEstimatedDirection, aimDirection) < 0.9999996f)
+            if (Vector3.Dot(lastEstimatedDirection, aimDirection) < 0.9999996f || newAimedCollider != aimedCollider)
             {
                 lastEstimatedDirection = aimDirection;
+                aimedCollider = newAimedCollider;
                 estimatedHitPercent = EstimateHitPercent();
+                RebuildInfoText();
             }
         }
 
         private int EstimateHitPercent()
         {
-            if (target == null || target.BodyCollider == null)
+            Array.Clear(partSampleHits, 0, partSampleHits.Length);
+            if (target == null)
             {
                 return 0;
             }
 
+            UnitLimbs targetLimbs = target.Limbs;
             int hits = 0;
             for (int i = 0; i < sampleOffsets.Length; i++)
             {
-                Vector3 direction = SpreadDirection(aimDirection, sampleOffsets[i], weapon.SpreadAngle);
-                if (Physics.Raycast(muzzlePosition, direction, out RaycastHit hit, weapon.MaxRange, projectileMask,
-                        QueryTriggerInteraction.Ignore) && hit.collider == target.BodyCollider)
+                Vector3 direction = SpreadDirection(aimDirection, sampleOffsets[i], effectiveSpreadAngle);
+                if (!Physics.Raycast(muzzlePosition, direction, out RaycastHit hit, weapon.MaxRange, projectileMask,
+                        QueryTriggerInteraction.Ignore) || !target.OwnsCollider(hit.collider))
                 {
-                    hits++;
+                    continue;
+                }
+
+                hits++;
+
+                // Sampel yang kena target dihitung per bagian tubuh (estimasi "kena kepala X%").
+                if (targetLimbs != null && targetLimbs.TryGetPart(hit.collider, out BodyPart part))
+                {
+                    partSampleHits[(int)part.PartType]++;
                 }
             }
 
@@ -279,6 +327,7 @@ namespace TurnBasedTactics.Combat
         private IEnumerator FireBurst()
         {
             isFiring = true;
+            infoText = "Menembak...";
             pendingProjectiles = 0;
             bulletsOnTarget = 0;
             int bullets = weapon.BulletsPerShot;
@@ -287,11 +336,11 @@ namespace TurnBasedTactics.Combat
             for (int i = 0; i < bullets; i++)
             {
                 Vector2 offset = RandomSpreadOffset(UnityEngine.Random.value, UnityEngine.Random.value);
-                Vector3 direction = SpreadDirection(aimDirection, offset, weapon.SpreadAngle);
+                Vector3 direction = SpreadDirection(aimDirection, offset, effectiveSpreadAngle);
                 pendingProjectiles++;
 
                 ProjectilePool.Instance.Fire(muzzlePosition, direction, weapon.ProjectileSpeed, weapon.MaxRange,
-                    weapon.DamagePerBullet, projectileMask, shooter.BodyCollider, HandleProjectileHit);
+                    weapon.DamagePerBullet, projectileMask, shooter.transform, HandleProjectileHit);
 
                 if (i < bullets - 1)
                 {
@@ -305,6 +354,7 @@ namespace TurnBasedTactics.Combat
             }
 
             Debug.Log($"[FreeAim] {shooter.name} menembak {bullets} peluru: {bulletsOnTarget} kena '{target.name}'.");
+            infoText = $"{bulletsOnTarget} dari {bullets} peluru kena";
             OnShotResolved?.Invoke(bulletsOnTarget, bullets);
 
             // Beri waktu pemain melihat hasil sebelum kamera kembali.
@@ -315,9 +365,10 @@ namespace TurnBasedTactics.Combat
         private void HandleProjectileHit(ProjectileHit hit)
         {
             pendingProjectiles--;
-            if (target != null && hit.Collider != null && hit.Collider == target.BodyCollider)
+            if (target != null && target.OwnsCollider(hit.Collider))
             {
                 bulletsOnTarget++;
+                RebuildTargetLimbText();
             }
         }
 
@@ -410,6 +461,76 @@ namespace TurnBasedTactics.Combat
             }
         }
 
+        /// <summary>Teks info bidikan + estimasi per bagian tubuh. Dipanggil hanya saat bidikan berubah.</summary>
+        private void RebuildInfoText()
+        {
+            float spreadMultiplier = shooter.Limbs != null ? shooter.Limbs.SpreadMultiplier : 1f;
+            textBuilder.Clear();
+            textBuilder.Append(weapon.DisplayName).Append(": ").Append(weapon.BulletsPerShot).Append(" x ")
+                .Append(weapon.DamagePerBullet).Append(" dmg  |  Perkiraan kena: ").Append(estimatedHitPercent).Append('%');
+            if (spreadMultiplier > 1.001f)
+            {
+                textBuilder.Append("  |  Spread x").Append(spreadMultiplier.ToString("0.##")).Append(" (luka)");
+            }
+
+            infoText = textBuilder.ToString();
+
+            textBuilder.Clear();
+            if (target != null && target.Limbs != null && target.Limbs.TryGetPart(aimedCollider, out BodyPart aimedPart))
+            {
+                textBuilder.Append("Bidik: ").Append(BodyPartTypes.DisplayName(aimedPart.PartType)).Append("   ");
+            }
+
+            int total = sampleOffsets.Length;
+            for (int i = 0; i < partSampleHits.Length; i++)
+            {
+                if (partSampleHits[i] > 0)
+                {
+                    textBuilder.Append(BodyPartTypes.DisplayName((BodyPartType)i)).Append(' ')
+                        .Append(Mathf.RoundToInt(100f * partSampleHits[i] / total)).Append("%  ");
+                }
+            }
+
+            partEstimateText = textBuilder.ToString();
+        }
+
+        /// <summary>Panel HP per bagian tubuh target (dibangun ulang saat mulai bidik dan saat target kena).</summary>
+        private void RebuildTargetLimbText()
+        {
+            if (target == null || target.Limbs == null || !target.Limbs.HasBodyPlan)
+            {
+                targetLimbText = string.Empty;
+                return;
+            }
+
+            UnitLimbs limbs = target.Limbs;
+            textBuilder.Clear();
+            textBuilder.Append(target.Definition != null ? target.Definition.DisplayName : target.name)
+                .Append("  HP ").Append(target.HitPoints).Append('/').Append(target.MaxHitPoints).Append('\n');
+            for (int i = 0; i < BodyPartTypes.Count; i++)
+            {
+                BodyPartType type = (BodyPartType)i;
+                if (!limbs.HasPart(type))
+                {
+                    continue;
+                }
+
+                textBuilder.Append(BodyPartTypes.DisplayName(type)).Append(": ");
+                if (limbs.IsDisabled(type))
+                {
+                    textBuilder.Append("HANCUR");
+                }
+                else
+                {
+                    textBuilder.Append(limbs.GetHitPoints(type)).Append('/').Append(limbs.GetMaxHitPoints(type));
+                }
+
+                textBuilder.Append('\n');
+            }
+
+            targetLimbText = textBuilder.ToString();
+        }
+
         private void OnGUI()
         {
             if (!isAiming)
@@ -423,6 +544,7 @@ namespace TurnBasedTactics.Combat
             {
                 labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
                 buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 24, fontStyle = FontStyle.Bold };
+                limbStyle = new GUIStyle(GUI.skin.label) { fontSize = 18, fontStyle = FontStyle.Bold, alignment = TextAnchor.UpperLeft };
             }
 
             Matrix4x4 previous = GUI.matrix;
@@ -430,11 +552,16 @@ namespace TurnBasedTactics.Combat
             float width = Screen.width / scale;
             const float height = 720f;
 
-            string info = isFiring
-                ? "Menembak..."
-                : $"{weapon.DisplayName}: {weapon.BulletsPerShot} x {weapon.DamagePerBullet} dmg  |  Perkiraan kena: {estimatedHitPercent}%";
-            GUI.Label(new Rect(0, 20, width, 30), info, labelStyle);
-            GUI.Label(new Rect(0, 50, width, 30), isFiring ? "" : "Geser jari untuk membidik", labelStyle);
+            GUI.Label(new Rect(0, 20, width, 30), infoText, labelStyle);
+            GUI.Label(new Rect(0, 50, width, 30), isFiring ? string.Empty : partEstimateText, labelStyle);
+            GUI.Label(new Rect(0, 80, width, 30), isFiring ? string.Empty : "Geser jari untuk membidik", labelStyle);
+
+            if (targetLimbText.Length > 0)
+            {
+                // Panel kanan atas: HP tiap bagian tubuh target.
+                GUI.Box(new Rect(width - 236, 120, 220, 170), GUIContent.none);
+                GUI.Label(new Rect(width - 226, 124, 210, 165), targetLimbText, limbStyle);
+            }
 
             Rect fireRect = new Rect(width - 236, height - 110, 220, 90);
             Rect cancelRect = new Rect(16, height - 110, 180, 90);

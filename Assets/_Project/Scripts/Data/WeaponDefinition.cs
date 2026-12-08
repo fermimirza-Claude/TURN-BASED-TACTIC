@@ -16,6 +16,10 @@ namespace TurnBasedTactics.Data
         [Tooltip("AP yang dibutuhkan untuk menembak (Phoenix Point: senapan serbu = 2 AP).")]
         [SerializeField, Min(1)] private int actionPointCost = 2;
 
+        [Header("Pemakaian")]
+        [Tooltip("Senjata berat (dua tangan wajib utuh). Satu tangan hancur = senjata ini tidak bisa dipakai.")]
+        [SerializeField] private bool requiresBothArms;
+
         [Header("Tembakan")]
         [Tooltip("Jumlah peluru per tembakan (burst).")]
         [SerializeField, Min(1)] private int bulletsPerShot = 3;
@@ -38,6 +42,7 @@ namespace TurnBasedTactics.Data
 
         public string DisplayName => displayName;
         public int ActionPointCost => actionPointCost;
+        public bool RequiresBothArms => requiresBothArms;
         public int BulletsPerShot => bulletsPerShot;
         public float TimeBetweenBullets => timeBetweenBullets;
         public int DamagePerBullet => damagePerBullet;
