@@ -66,6 +66,7 @@ namespace TurnBasedTactics.Strategy
                 maxHitPoints = definition != null ? definition.MaxHitPoints : 100
             };
             soldier.HealFully();
+            SoldierProgression.RollPerks(soldier, config.catalog, config, random);
             return soldier;
         }
 

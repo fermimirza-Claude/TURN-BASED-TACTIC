@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace TurnBasedTactics.Strategy
@@ -32,6 +33,14 @@ namespace TurnBasedTactics.Strategy
         public float recoveryHours;
 
         public bool isDead;
+
+        /// <summary>Kelas kedua (Tahap 13, dual-class): nama asset UnitClassDefinition. Kosong = belum memilih.</summary>
+        public string secondaryClass = string.Empty;
+
+        /// <summary>Perk personal (Tahap 13): nama asset PerkPassive, 2-3 per prajurit, diacak saat rekrut.</summary>
+        public List<string> perks = new List<string>();
+
+        public bool HasSecondaryClass => !string.IsNullOrEmpty(secondaryClass);
 
         public bool IsInjured => recoveryHours > 0.01f;
         public bool IsAvailable => !isDead && !IsInjured;

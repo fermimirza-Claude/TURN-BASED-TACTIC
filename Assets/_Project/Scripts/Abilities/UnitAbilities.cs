@@ -62,6 +62,7 @@ namespace TurnBasedTactics.Abilities
 
         private Unit unit;
         private UnitClassDefinition unitClass;
+        private UnitClassDefinition secondaryClass;
         private bool movedThisTurn;
         private bool reactionUsed;
         private bool battleStarted;
@@ -97,6 +98,7 @@ namespace TurnBasedTactics.Abilities
             actives.Clear();
             passives.Clear();
             statuses.Clear();
+            secondaryClass = null;
 
             UnitDefinition definition = owner.Definition;
             unitClass = definition != null ? definition.UnitClass : null;
@@ -105,32 +107,87 @@ namespace TurnBasedTactics.Abilities
                 return;
             }
 
-            int level = definition.Level;
-            SkillTreeNode[] tree = unitClass.SkillTree;
+            AddTreeSkills(unitClass, definition.Level);
+        }
+
+        /// <summary>
+        /// Progresi prajurit roster (Tahap 13). Membangun ulang daftar skill dari level prajurit (minimal level
+        /// bawaan UnitDefinition supaya rekrut baru tidak lebih lemah dari unit simulasi), lalu menambah skill
+        /// kelas kedua (dual-class) yang terbuka di 'secondaryLevel'. Harus dipanggil sebelum Start (sebelum
+        /// pertempuran dimulai), sama seperti SetStartingHitPoints.
+        /// </summary>
+        public void ApplyProgression(int soldierLevel, UnitClassDefinition secondary, int secondaryLevel)
+        {
+            if (battleStarted)
+            {
+                Debug.LogWarning($"[Abilities] ApplyProgression dipanggil setelah pertempuran mulai ({name}); diabaikan.", this);
+                return;
+            }
+
+            if (unit == null || unitClass == null)
+            {
+                return;
+            }
+
+            actives.Clear();
+            passives.Clear();
+            int baseLevel = unit.Definition != null ? unit.Definition.Level : 1;
+            AddTreeSkills(unitClass, Mathf.Max(baseLevel, soldierLevel));
+
+            if (secondary != null && secondary != unitClass && secondaryLevel > 0)
+            {
+                secondaryClass = secondary;
+                AddTreeSkills(secondary, secondaryLevel);
+            }
+        }
+
+        /// <summary>Kelas kedua (dual-class) bila ada; null untuk unit satu kelas.</summary>
+        public UnitClassDefinition SecondaryClass => secondaryClass;
+
+        /// <summary>Tambahkan semua node skill tree 'tree' yang terbuka di 'level'. Skill yang sudah dimiliki dilewati.</summary>
+        private void AddTreeSkills(UnitClassDefinition classDefinition, int level)
+        {
+            SkillTreeNode[] tree = classDefinition.SkillTree;
             for (int i = 0; i < tree.Length; i++)
             {
-                if (!unitClass.IsUnlocked(i, level))
+                if (!classDefinition.IsUnlocked(i, level))
                 {
                     continue;
                 }
 
                 if (tree[i].ability is ActiveAbilityDefinition active)
                 {
-                    actives.Add(new ActiveAbilitySlot(active));
+                    if (!HasActive(active))
+                    {
+                        actives.Add(new ActiveAbilitySlot(active));
+                    }
                 }
-                else if (tree[i].ability is PassiveAbilityDefinition passive)
+                else if (tree[i].ability is PassiveAbilityDefinition passive && !passives.Contains(passive))
                 {
                     passives.Add(passive);
                     ActiveAbilityDefinition[] granted = passive.GrantedAbilities;
                     for (int g = 0; g < granted.Length; g++)
                     {
-                        if (granted[g] != null)
+                        if (granted[g] != null && !HasActive(granted[g]))
                         {
                             actives.Add(new ActiveAbilitySlot(granted[g]));
                         }
                     }
                 }
             }
+        }
+
+        private bool HasActive(ActiveAbilityDefinition ability)
+        {
+            for (int i = 0; i < actives.Count; i++)
+            {
+                if (actives[i].Definition == ability)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         /// <summary>

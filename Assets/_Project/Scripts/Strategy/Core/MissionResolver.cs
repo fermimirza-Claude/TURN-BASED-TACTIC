@@ -177,7 +177,13 @@ namespace TurnBasedTactics.Strategy
                 int xp = xpBase + report.kills * config.xpPerKill;
                 if (soldier.AddExperience(xp, config.xpPerLevel))
                 {
-                    summary.Append(soldier.displayName).Append(" naik ke level ").Append(soldier.level).Append('\n');
+                    summary.Append(soldier.displayName).Append(" naik ke level ").Append(soldier.level);
+                    if (SoldierProgression.CanChooseSecondary(soldier, config))
+                    {
+                        summary.Append(" — bisa pilih KELAS KEDUA (SQUAD > LATIH)");
+                    }
+
+                    summary.Append('\n');
                 }
             }
 

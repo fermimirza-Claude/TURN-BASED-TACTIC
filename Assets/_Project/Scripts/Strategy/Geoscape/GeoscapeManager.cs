@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using TurnBasedTactics.Abilities;
 using TurnBasedTactics.InputHandling;
 using UnityEngine;
 using UnityEngine.SceneManagement;
@@ -56,6 +57,10 @@ namespace TurnBasedTactics.Strategy
             Instance = this;
             data = GameSession.EnsureSession(config);
             rules = new GeoscapeRules(data, config);
+            if (SoldierProgression.EnsurePerks(data, config) > 0)
+            {
+                GameSession.Save(); // migrasi save lama (sebelum Tahap 13)
+            }
 
             rules.OnAttackStarted += HandleAttackStarted;
             rules.OnHavenDestroyed += HandleHavenDestroyed;
@@ -426,6 +431,37 @@ namespace TurnBasedTactics.Strategy
 
             return error;
         }
+
+        /// <summary>Dual-class (Tahap 13): pilih kelas kedua untuk prajurit.</summary>
+        public string ChooseSecondaryClass(int soldierId, UnitClassDefinition secondary)
+        {
+            SoldierRecord soldier = data.FindSoldier(soldierId);
+            string error = SoldierProgression.TryChooseSecondary(soldier, secondary, config.unitRegistry, config);
+            if (error == null)
+            {
+                data.Log($"{soldier.displayName} mengambil kelas kedua {secondary.DisplayName}.");
+            }
+
+            AfterSpend(error);
+            return error;
+        }
+
+#if UNITY_EDITOR || DEBUG
+        /// <summary>Debug: tambah XP ke semua prajurit hidup (cepat menguji dual-class).</summary>
+        public string DebugAddExperience(int amount)
+        {
+            for (int i = 0; i < data.roster.Count; i++)
+            {
+                if (!data.roster[i].isDead)
+                {
+                    data.roster[i].AddExperience(amount, config.xpPerLevel);
+                }
+            }
+
+            AfterSpend(null);
+            return null;
+        }
+#endif
 
         private void AfterSpend(string error)
         {

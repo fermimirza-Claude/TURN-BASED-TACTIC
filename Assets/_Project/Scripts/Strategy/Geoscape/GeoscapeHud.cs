@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.Text;
+using TurnBasedTactics.Abilities;
 using TurnBasedTactics.Data;
 using TurnBasedTactics.UI;
 using UnityEngine;
@@ -266,13 +267,23 @@ namespace TurnBasedTactics.Strategy
 
                 UnitDefinition definition = registry != null ? registry.Resolve(soldier.unitKey) : null;
                 string className = definition != null && definition.UnitClass != null ? definition.UnitClass.DisplayName : soldier.unitKey;
+                UnitClassDefinition secondary = registry != null ? registry.ResolveClass(soldier.secondaryClass) : null;
+                if (secondary != null)
+                {
+                    className = $"{className}/{secondary.DisplayName}";
+                }
+                else if (SoldierProgression.CanChooseSecondary(soldier, manager.Config))
+                {
+                    className += " <color=#ffd24a>★</color>";
+                }
                 bool selected = Contains(manager.SelectedSquad, soldier.id);
                 string status = soldier.IsInjured
                     ? $"<color=#ff8866>dirawat {Mathf.CeilToInt(soldier.recoveryHours)}j</color>"
                     : "<color=#9be59b>siap</color>";
                 int broken = soldier.BrokenLimbCount;
                 rosterTexts[slot].text = $"{(selected ? "[X]" : "[  ]")} {soldier.displayName} · {className} Lv{soldier.level}\n" +
-                                         $"HP {soldier.CurrentHitPoints}/{soldier.maxHitPoints}{(broken > 0 ? $" · {broken} limb hancur" : string.Empty)} · {status} · kill {soldier.kills}";
+                                         $"HP {soldier.CurrentHitPoints}/{soldier.maxHitPoints}{(broken > 0 ? $" · {broken} limb hancur" : string.Empty)} · {status} · kill {soldier.kills}\n" +
+                                         $"<size=18><color=#c9b7ff>Perk: {SoldierProgression.DescribePerks(soldier, manager.Config.catalog)}</color></size>";
                 rosterImages[slot].color = selected ? ActiveColor : (soldier.IsInjured ? new Color(0.3f, 0.18f, 0.16f, 1f) : ButtonColor);
                 int id = soldier.id;
                 rosterButtons[slot].onClick.RemoveAllListeners();
@@ -455,6 +466,14 @@ namespace TurnBasedTactics.Strategy
                 rosterImages[i] = rosterButtons[i].image;
             }
 
+            // Tahap 13: LATIH = dual-class (prajurit Lv4+ bertanda ★ memilih kelas kedua).
+            Button training = Button("Training", dim, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(220f, 100f), new Vector2(400f, 140f), ButtonColor, "LATIH", 38, out _);
+            training.onClick.AddListener(() =>
+            {
+                squadPanel.SetActive(false);
+                OpenList(ListMode.Training);
+            });
+
             Button close = Button("Close", dim, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-220f, 100f), new Vector2(400f, 140f), AccentOrange, "SELESAI", 38, out _);
             close.onClick.AddListener(() =>
             {
@@ -471,8 +490,13 @@ namespace TurnBasedTactics.Strategy
         private enum ListMode
         {
             Base,
-            Research
+            Research,
+            Training,
+            ClassPick
         }
+
+        /// <summary>Prajurit yang sedang memilih kelas kedua (mode ClassPick).</summary>
+        private int pickSoldierId = -1;
 
         private const int MaxListRows = 9;
         private GameObject listPanel;
@@ -530,6 +554,14 @@ namespace TurnBasedTactics.Strategy
                         !maxed, () => manager.BuildFacility(facility));
                 }
             }
+            else if (listMode == ListMode.Training)
+            {
+                row = RefreshTrainingRows(row);
+            }
+            else if (listMode == ListMode.ClassPick)
+            {
+                row = RefreshClassPickRows(row);
+            }
             else
             {
                 // Baris intel alien (tidak bisa ditekan): profil taktik pemain & mutasi aktif.
@@ -559,6 +591,120 @@ namespace TurnBasedTactics.Strategy
             {
                 listButtons[row].gameObject.SetActive(false);
             }
+        }
+
+        /// <summary>Mode LATIH: daftar prajurit yang bisa/sudah dual-class.</summary>
+        private int RefreshTrainingRows(int row)
+        {
+            GeoscapeConfig config = manager.Config;
+            UnitRegistry registry = config.unitRegistry;
+            listHeader.text = $"LATIH  ·  Prajurit Lv{config.dualClassLevel}+ bisa mengambil KELAS KEDUA (skill terbuka bertahap per level).";
+
+#if UNITY_EDITOR || DEBUG
+            SetRow(row++, "<b>DEBUG: +100 XP semua prajurit</b>", true, () => manager.DebugAddExperience(config.xpPerLevel));
+#endif
+
+            int shown = 0;
+            List<SoldierRecord> roster = manager.Data.roster;
+            // Dua lintasan: yang bisa memilih dulu (aksi), lalu yang sudah dual-class (info).
+            for (int pass = 0; pass < 2; pass++)
+            {
+                for (int i = 0; i < roster.Count && row < MaxListRows; i++)
+                {
+                    SoldierRecord soldier = roster[i];
+                    bool canChoose = SoldierProgression.CanChooseSecondary(soldier, config);
+                    if (soldier.isDead || (pass == 0 && !canChoose) || (pass == 1 && !soldier.HasSecondaryClass))
+                    {
+                        continue;
+                    }
+
+                    UnitClassDefinition primary = SoldierProgression.GetPrimaryClass(soldier, registry);
+                    string primaryName = primary != null ? primary.DisplayName : soldier.unitKey;
+                    string perks = SoldierProgression.DescribePerks(soldier, config.catalog);
+                    if (canChoose)
+                    {
+                        int id = soldier.id;
+                        SetRow(row++, $"<b>{soldier.displayName}</b> · {primaryName} Lv{soldier.level}  ·  <color=#ffd24a>★ PILIH KELAS KEDUA</color>\n<size=20>Perk: {perks}</size>",
+                            true, () =>
+                            {
+                                pickSoldierId = id;
+                                listMode = ListMode.ClassPick;
+                                return null;
+                            });
+                    }
+                    else
+                    {
+                        UnitClassDefinition secondary = registry != null ? registry.ResolveClass(soldier.secondaryClass) : null;
+                        SetRow(row++, $"<b>{soldier.displayName}</b> · {primaryName}/{(secondary != null ? secondary.DisplayName : soldier.secondaryClass)} Lv{soldier.level}  ·  " +
+                                      $"level kelas kedua {SoldierProgression.GetSecondaryLevel(soldier, config)}\n<size=20>Perk: {perks}</size>", false, () => null);
+                    }
+
+                    shown++;
+                }
+            }
+
+            if (shown == 0 && row < MaxListRows)
+            {
+                SetRow(row++, $"Belum ada prajurit Lv{config.dualClassLevel}. Naikkan level lewat misi (XP menang, kill).", false, () => null);
+            }
+
+            return row;
+        }
+
+        /// <summary>Mode pilih kelas kedua: 9 kelas selain kelas utama, beserta skill-nya.</summary>
+        private int RefreshClassPickRows(int row)
+        {
+            GeoscapeConfig config = manager.Config;
+            UnitRegistry registry = config.unitRegistry;
+            SoldierRecord soldier = manager.Data.FindSoldier(pickSoldierId);
+            if (soldier == null || registry == null || !SoldierProgression.CanChooseSecondary(soldier, config))
+            {
+                listMode = ListMode.Training;
+                return RefreshTrainingRows(row);
+            }
+
+            UnitClassDefinition primary = SoldierProgression.GetPrimaryClass(soldier, registry);
+            listHeader.text = $"KELAS KEDUA untuk {soldier.displayName} ({(primary != null ? primary.DisplayName : "?")} Lv{soldier.level}) · tap kelas · TUTUP = batal";
+            IReadOnlyList<UnitDefinition> classes = registry.RecruitableClasses;
+            for (int i = 0; i < classes.Count && row < MaxListRows; i++)
+            {
+                UnitClassDefinition option = classes[i] != null ? classes[i].UnitClass : null;
+                if (option == null || option == primary)
+                {
+                    continue;
+                }
+
+                SetRow(row++, $"<b>{option.DisplayName}</b> ({option.RoleName})  ·  <size=20>{DescribeSkills(option)}</size>", true, () =>
+                {
+                    string error = manager.ChooseSecondaryClass(soldier.id, option);
+                    if (error == null)
+                    {
+                        listMode = ListMode.Training;
+                        return $"{soldier.displayName} sekarang {primary?.DisplayName}/{option.DisplayName}!";
+                    }
+
+                    return error;
+                });
+            }
+
+            return row;
+        }
+
+        private readonly StringBuilder skillBuilder = new StringBuilder(96);
+
+        private string DescribeSkills(UnitClassDefinition unitClass)
+        {
+            skillBuilder.Clear();
+            SkillTreeNode[] tree = unitClass.SkillTree;
+            for (int i = 0; i < tree.Length; i++)
+            {
+                if (tree[i].ability != null)
+                {
+                    skillBuilder.Append(skillBuilder.Length > 0 ? ", " : string.Empty).Append(tree[i].ability.DisplayName);
+                }
+            }
+
+            return skillBuilder.ToString();
         }
 
         private void SetRow(int row, string text, bool interactable, System.Func<string> action)

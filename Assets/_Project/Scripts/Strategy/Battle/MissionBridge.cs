@@ -235,6 +235,9 @@ namespace TurnBasedTactics.Strategy
                     unit.Limbs.SetStartingPartHitPoints(soldier.limbHitPoints);
                 }
 
+                // Tahap 13: skill sesuai level prajurit + kelas kedua (dual-class) + perk personal.
+                ApplyProgression(unit, soldier, registry);
+
                 if (request.bonusGrenades > 0 && registry.BonusGrenade != null)
                 {
                     unit.Inventory.AddCharges(registry.BonusGrenade, request.bonusGrenades);
@@ -247,7 +250,14 @@ namespace TurnBasedTactics.Strategy
 
                 soldierByUnit[unit] = soldier.id;
                 killsBySoldier[soldier.id] = 0;
-                composition.Append(spawned > 0 ? ", " : string.Empty).Append(soldier.displayName).Append('(').Append(unit.ClassName).Append(')');
+                composition.Append(spawned > 0 ? ", " : string.Empty).Append(soldier.displayName).Append('(').Append(unit.ClassName);
+                if (unit.Abilities != null && unit.Abilities.SecondaryClass != null)
+                {
+                    composition.Append('/').Append(unit.Abilities.SecondaryClass.DisplayName);
+                }
+
+                composition.Append(" Lv").Append(soldier.level).Append(" skill ").Append(unit.Abilities != null ? unit.Abilities.Actives.Count : 0)
+                    .Append(" perk ").Append(SoldierProgression.DescribePerks(soldier, config.catalog)).Append(')');
                 spawned++;
             }
 
@@ -293,6 +303,24 @@ namespace TurnBasedTactics.Strategy
                 composition.Append(" | Mutasi: ").Append(string.Join(", ", request.mutations));
             }
             return true;
+        }
+
+        private readonly List<PerkPassive> perkBuffer = new List<PerkPassive>(3);
+
+        private void ApplyProgression(Unit unit, SoldierRecord soldier, UnitRegistry registry)
+        {
+            if (unit.Abilities == null)
+            {
+                return;
+            }
+
+            UnitClassDefinition secondary = registry.ResolveClass(soldier.secondaryClass);
+            unit.Abilities.ApplyProgression(soldier.level, secondary, SoldierProgression.GetSecondaryLevel(soldier, config));
+            SoldierProgression.ResolvePerks(soldier, config.catalog, perkBuffer);
+            for (int i = 0; i < perkBuffer.Count; i++)
+            {
+                unit.Abilities.AddPassive(perkBuffer[i]);
+            }
         }
 
         /// <summary>Mutasi alien (Tahap 12) hanya untuk alien dasar (Crabman), bukan unit kelas manusia musuh.</summary>

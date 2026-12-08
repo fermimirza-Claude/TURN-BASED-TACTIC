@@ -11,6 +11,22 @@ namespace TurnBasedTactics.Strategy
         [Tooltip("Mutasi alien yang bisa muncul (Tahap 12).")]
         public TurnBasedTactics.Abilities.MutationPassive[] mutations = new TurnBasedTactics.Abilities.MutationPassive[0];
 
+        [Tooltip("Perk personal prajurit (Tahap 13).")]
+        public TurnBasedTactics.Abilities.PerkPassive[] perks = new TurnBasedTactics.Abilities.PerkPassive[0];
+
+        public TurnBasedTactics.Abilities.PerkPassive FindPerk(string key)
+        {
+            for (int i = 0; i < perks.Length; i++)
+            {
+                if (perks[i] != null && perks[i].name == key)
+                {
+                    return perks[i];
+                }
+            }
+
+            return null;
+        }
+
         public TurnBasedTactics.Abilities.MutationPassive FindMutation(string key)
         {
             for (int i = 0; i < mutations.Length; i++)

@@ -63,6 +63,26 @@ namespace TurnBasedTactics.Strategy
             return lookup.TryGetValue(key, out UnitDefinition definition) ? definition : null;
         }
 
+        /// <summary>Cari UnitClassDefinition (kelas kedua dual-class) dari nama asset-nya di antara kelas rekrutan.</summary>
+        public TurnBasedTactics.Abilities.UnitClassDefinition ResolveClass(string className)
+        {
+            if (string.IsNullOrEmpty(className))
+            {
+                return null;
+            }
+
+            for (int i = 0; i < recruitableClasses.Length; i++)
+            {
+                TurnBasedTactics.Abilities.UnitClassDefinition unitClass = recruitableClasses[i] != null ? recruitableClasses[i].UnitClass : null;
+                if (unitClass != null && unitClass.name == className)
+                {
+                    return unitClass;
+                }
+            }
+
+            return null;
+        }
+
         private void OnValidate()
         {
             lookup = null;

@@ -70,6 +70,12 @@ namespace TurnBasedTactics.Strategy
         [Tooltip("XP prajurit yang mundur (Retreat).")]
         public int xpRetreat = 5;
 
+        [Header("Progresi prajurit (Tahap 13)")]
+        [Tooltip("Level saat prajurit boleh memilih kelas kedua (dual-class).")]
+        [Range(2, 10)] public int dualClassLevel = 4;
+        [Range(0, 4)] public int minPerks = 2;
+        [Range(0, 4)] public int maxPerks = 3;
+
         [Header("Dropship")]
         [Tooltip("Kecepatan dropship (unit peta per jam dunia).")]
         public float dropshipSpeed = 9f;

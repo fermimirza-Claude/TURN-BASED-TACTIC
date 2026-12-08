@@ -460,3 +460,32 @@ Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit
 - Menu **Uji Evolusi Alien** — 5 profil taktik sintetis → `Logs/EvolutionTest.txt` (hasil: 5/5 mutasi tepat).
 - HUD Geoscape: baris tanggal menampilkan "· mutasi N"; panel Riset punya baris INTEL ALIEN.
 - Trade-off Android: pelacakan taktik hanya lewat event (tanpa polling di Update), mutasi = data SO sehingga menambah mutasi baru cukup membuat aset baru.
+
+---
+
+# Tahap 13 — Dual-Class & Perk Personal
+
+## Cara kerja
+- **Perk personal**: tiap rekrut mendapat 2–3 `PerkPassive` acak berbobot (`SoldierProgression.RollPerks`), tanpa duplikat dan tanpa dua perk satu grup eksklusif. Save lama otomatis dimigrasi saat Geoscape dibuka.
+- **Dual-class**: saat prajurit mencapai **Lv4** (`GeoscapeConfig.dualClassLevel`), tanda ★ muncul di SQUAD. Tombol **LATIH** → pilih prajurit → pilih 1 dari 9 kelas lain. Skill kelas kedua terbuka bertahap: Lv4 = aktif 1, Lv5 = aktif 2, Lv6 = pasif.
+- Skill kelas utama kini mengikuti level prajurit (minimal level bawaan UnitDefinition = 3, jadi rekrut baru tidak lebih lemah).
+- Di misi, `MissionBridge` memanggil `UnitAbilities.ApplyProgression(level, kelasKedua, levelKelasKedua)` lalu `AddPassive` untuk tiap perk, sebelum `Start()` unit. Log Console menampilkan "Citra(Vanguard/Ordnance Lv6 skill 4 perk Nekat, Quarterback)".
+
+## Perk bawaan (`ScriptableObjects/Strategy/Perks`)
+| Asset | Nama | Efek | Grup |
+|---|---|---|---|
+| PK_Quarterback | Quarterback | +1 granat | – |
+| PK_Cautious | Hati-hati | damage diterima ×0.85, diberikan ×0.9 | 1 |
+| PK_Reckless | Nekat | damage diberikan ×1.2, diterima ×1.15 | 1 |
+| PK_EagleEye | Mata Elang | spread ×0.85 | 2 |
+| PK_Steady | Tenang | spread ×0.7 bila belum bergerak | 2 |
+| PK_Sprinter | Pelari | biaya gerak ×0.85 | – |
+| PK_Brute | Kekar | +2 armor semua bagian | – |
+| PK_FieldMedic | Paramedis | +1 medkit | – |
+
+## Setup & tes
+- Menu **Setup Tahap 13 (Dual-Class Perk)** — membuat aset perk, mengisi StrategyCatalog.perks, set dualClassLevel 4, perk 2–3.
+- Menu **Uji Perk & Dual-Class** — 500 rekrut acak + aturan dual-class → `Logs/ProgressionTest.txt` (LULUS: 256 rekrut 2 perk, 244 rekrut 3 perk, 0 konflik).
+- Panel LATIH punya baris "DEBUG: +100 XP semua prajurit" (Editor/DEBUG saja) untuk menguji cepat.
+- Play-test: Citra Vanguard/Ordnance Lv6 → skill bar DASH, RAPID CLEAR, CLUSTER, SHRED + granat x3 (bawaan + Quarterback + Extra Pockets); misi menang, 0 error.
+- Trade-off Android: perk = pasif biasa (hook aritmetika murah, tanpa Update), daftar skill dibangun sekali saat spawn.
