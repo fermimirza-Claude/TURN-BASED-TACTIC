@@ -189,6 +189,63 @@ namespace TurnBasedTactics.CameraSystem
             Smooth(deltaTime);
             ApplyTransform();
             ApplyOverride(deltaTime);
+            ApplyShake(deltaTime);
+        }
+
+        // ------------------------------------------------------------------
+        // Screen shake (Tahap 14)
+        // ------------------------------------------------------------------
+
+        /// <summary>Matikan shake global (opsi aksesibilitas / pengaturan).</summary>
+        public static bool ShakeEnabled = true;
+
+        private float shakeAmplitude;
+        private float shakeDuration;
+        private float shakeTimeLeft;
+        private float shakeSeed;
+
+        /// <summary>
+        /// Guncang kamera. amplitude dalam meter (0.05 = halus, 0.3 = ledakan). Guncangan yang lebih besar
+        /// menimpa yang lebih kecil; yang lebih kecil diabaikan selama guncangan besar masih berjalan.
+        /// </summary>
+        public void AddShake(float amplitude, float duration)
+        {
+            if (!ShakeEnabled || amplitude <= 0f || duration <= 0f)
+            {
+                return;
+            }
+
+            float current = shakeTimeLeft > 0f ? shakeAmplitude * (shakeTimeLeft / shakeDuration) : 0f;
+            if (amplitude < current)
+            {
+                return;
+            }
+
+            shakeAmplitude = amplitude;
+            shakeDuration = duration;
+            shakeTimeLeft = duration;
+            shakeSeed = Random.value * 100f;
+        }
+
+        /// <summary>
+        /// Offset kamera = PerlinNoise 2 sumbu (lebih halus daripada Random per frame, tidak membuat pusing),
+        /// dikali amplitudo yang meluruh kuadratik (falloff^2) supaya akhir guncangan terasa lembut.
+        /// Dipakai setelah ApplyTransform, jadi tidak mengubah state kamera taktis (tidak ada drift).
+        /// </summary>
+        private void ApplyShake(float deltaTime)
+        {
+            if (shakeTimeLeft <= 0f)
+            {
+                return;
+            }
+
+            shakeTimeLeft = Mathf.Max(0f, shakeTimeLeft - deltaTime);
+            float falloff = shakeTimeLeft / shakeDuration;
+            float strength = shakeAmplitude * falloff * falloff;
+            float time = Time.unscaledTime * 25f;
+            float x = (Mathf.PerlinNoise(shakeSeed, time) - 0.5f) * 2f;
+            float y = (Mathf.PerlinNoise(shakeSeed + 37f, time) - 0.5f) * 2f;
+            cameraTransform.position += (cameraTransform.right * x + cameraTransform.up * y) * strength;
         }
 
         /// <summary>

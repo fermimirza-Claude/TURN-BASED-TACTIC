@@ -37,6 +37,12 @@ namespace TurnBasedTactics.Units
         /// <summary>Satu bagian tubuh terkena serangan langsung (peluru/melee) setelah armor. Dipakai pelacak taktik Tahap 12.</summary>
         public static event Action<UnitLimbs, BodyPartType, DamageInfo> OnAnyPartHit;
 
+        /// <summary>Armor bagian tubuh terkikis (Tahap 14: angka kuning). Parameter: limbs, bagian, jumlah kikisan.</summary>
+        public static event Action<UnitLimbs, BodyPartType, int> OnAnyArmorShredded;
+
+        /// <summary>Serangan habis ditahan armor (damage 0). Parameter: limbs, bagian.</summary>
+        public static event Action<UnitLimbs, BodyPartType> OnAnyDamageBlocked;
+
         private Unit unit;
         private BodyPlanDefinition plan;
         private BodyPart[] parts;
@@ -173,6 +179,7 @@ namespace TurnBasedTactics.Units
             int shred = Mathf.Min(amount, armor[index]);
             armor[index] -= shred;
             OnLimbsChanged?.Invoke(this);
+            OnAnyArmorShredded?.Invoke(this, type, shred);
             return shred;
         }
 
@@ -262,6 +269,7 @@ namespace TurnBasedTactics.Units
             int amount = info.Amount;
             if (amount <= 0)
             {
+                OnAnyDamageBlocked?.Invoke(this, type);
                 return;
             }
 
@@ -318,6 +326,7 @@ namespace TurnBasedTactics.Units
             int unitDamage = info.Amount;
             if (unitDamage <= 0)
             {
+                OnAnyDamageBlocked?.Invoke(this, BodyPartType.Torso);
                 return;
             }
 

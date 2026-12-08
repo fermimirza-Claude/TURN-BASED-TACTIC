@@ -54,7 +54,7 @@ namespace TurnBasedTactics.Strategy
 
         private void Awake()
         {
-            if (AutoBattleSimulator.IsRunning || config == null)
+            if (AutoBattleSimulator.IsRunning || PerfTestRunner.IsRunning || config == null)
             {
                 return;
             }

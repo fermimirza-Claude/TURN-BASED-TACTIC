@@ -183,6 +183,16 @@ namespace TurnBasedTactics.Abilities
                 }
             }
 
+            // Tahap 14: skill area yang memberi damage menggoyang kamera; damage ledakan juga mengenai barel/cover.
+            if (damage > 0)
+            {
+                TurnBasedTactics.WorldObjects.Explosion.Notify(centerWorld, radiusMeters);
+                if (damageType == DamageType.Explosive)
+                {
+                    TurnBasedTactics.WorldObjects.Explosion.DamageEnvironment(centerWorld, radiusMeters, damage, user);
+                }
+            }
+
             int hazards = 0;
             if (primaryHazard != HazardType.None && HazardSystem.Instance != null)
             {

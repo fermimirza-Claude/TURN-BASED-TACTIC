@@ -489,3 +489,21 @@ Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit
 - Panel LATIH punya baris "DEBUG: +100 XP semua prajurit" (Editor/DEBUG saja) untuk menguji cepat.
 - Play-test: Citra Vanguard/Ordnance Lv6 → skill bar DASH, RAPID CLEAR, CLUSTER, SHRED + granat x3 (bawaan + Quarterback + Extra Pockets); misi menang, 0 error.
 - Trade-off Android: perk = pasif biasa (hook aritmetika murah, tanpa Update), daftar skill dibangun sekali saat spawn.
+
+---
+
+# Tahap 14 — Game Feel, Barel Peledak, Cover Hancur, Uji Performa
+
+## Komponen (Scene Battle_Test, dibuat oleh menu **Setup Tahap 14 (Game Feel)**)
+- **GameFeel** (`Feedback/`): `GameFeelDirector` hanya mendengar event statis gameplay (Unit damage/heal/mati, limb hancur, armor terkikis, damage ditahan, headshot, ledakan, cover rusak) → screen shake, hit-stop, angka melayang. Semua angka di `ScriptableObjects/Feedback/GameFeelConfig.asset`.
+  - Screen shake: `CameraController.AddShake(amplitudo, durasi)`, Perlin noise yang meluruh kuadratik, dipasang setelah pose kamera (tidak membuat kamera melenceng). `CameraController.ShakeEnabled` untuk opsi aksesibilitas.
+  - Hit-stop (headshot, limb hancur, kill): timeScale × 0.05 selama 0.08 s waktu nyata, cooldown 0.25 s, kembali ke skala SEBELUMNYA (cocok dengan mode 2x nanti).
+  - `FloatingTextPool`: 24 TextMesh dibuat sekali, string angka di-cache 0–299 → nol alokasi per hit. Warna: merah HP, kuning "-N ARMOR", magenta "BADAN HANCUR!", abu "DITAHAN", hijau "+N", krem damage cover.
+- **Cover hancur** (`WorldObjects/DestructibleCover`): semua obstacle ber-CoverObject. Full 100 HP → runtuh jadi Half (tinggi separuh) → Half 50 HP → hilang. Peluru ×0.5, ledakan penuh. Grid dipindai ulang hanya saat bentuk berubah.
+- **Barel peledak** (`WorldObjects/ExplosiveBarrel`): 3 barel merah (Half cover, 15 HP) di baris tengah. Bisa ditembak; meledak 35 dmg radius 3.2 m (falloff + pengurangan di balik cover), merusak lingkungan (berantai ke barel lain/cover), dan menyalakan api 2 ronde. Pelaku tembakan tercatat sebagai penyerang.
+- Granat & skill area ledakan kini juga memicu barel/cover lewat `Explosion.DamageEnvironment` + shake lewat `Explosion.Notify`.
+
+## Uji performa 8 vs 12
+- Menu **Uji Performa 8 vs 12**: 8 prajurit (AI) vs 6 Crabman + 6 kelas, timeScale 2, hasil di `Logs/PerfTest.txt`.
+- Hasil Editor (PC, log dimatikan selama uji): rata **2.04 ms (≈489 fps)**, p95 2.27 ms, maks 31.9 ms (spike saat AI menghitung giliran 12 unit); 4 giliran, pemain menang. Run pertama (log aktif): rata 2.44 ms, 2 barel meledak, 3 cover runtuh, 5 cover hancur, 0 error.
+- GC terukur ±9.4 KB/frame di Editor. Angka ini termasuk overhead Editor (Inspector/Game view) sehingga belum bisa diatribusikan ke kode game; perlu dicek dengan Profiler di build Android (Development Build + Autoconnect Profiler). Spike maks ±30 ms berasal dari perencanaan AI; kandidat optimasi: sebar evaluasi AI per frame (coroutine time-slicing).

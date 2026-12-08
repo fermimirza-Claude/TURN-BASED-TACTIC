@@ -12,5 +12,8 @@ namespace TurnBasedTactics.Combat
         [SerializeField] private CoverType coverType = CoverType.Full;
 
         public CoverType CoverType => coverType;
+
+        /// <summary>Ubah jenis cover (DestructibleCover: Full → Half saat rusak). Panggil LevelGrid.ScanObstacles sesudahnya.</summary>
+        public void SetCoverType(CoverType type) => coverType = type;
     }
 }

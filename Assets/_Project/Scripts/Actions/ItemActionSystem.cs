@@ -691,6 +691,10 @@ namespace TurnBasedTactics.Actions
                 }
             }
 
+            // Tahap 14: ledakan granat menggoyang kamera, memicu barel & mengikis cover di radius.
+            TurnBasedTactics.WorldObjects.Explosion.Notify(impact, grenade.BlastRadius);
+            TurnBasedTactics.WorldObjects.Explosion.DamageEnvironment(impact, grenade.BlastRadius, grenade.DamageAtCenter, thrower);
+
             OnItemUsed?.Invoke(thrower, grenade, summary);
             yield return PlayBlastVisual(impact, grenade.BlastRadius, explosionColor);
         }
