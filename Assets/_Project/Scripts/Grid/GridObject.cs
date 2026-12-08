@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using TurnBasedTactics.Combat;
 
 namespace TurnBasedTactics.Grid
 {
@@ -22,6 +23,7 @@ namespace TurnBasedTactics.Grid
         // Kapasitas awal 1 supaya tidak ada realokasi di kasus normal.
         private readonly List<IGridOccupant> occupants = new List<IGridOccupant>(1);
         private bool isObstacle;
+        private CoverType obstacleCover = CoverType.None;
 
         public GridObject(GridSystem<GridObject> gridSystem, GridPosition gridPosition)
         {
@@ -34,6 +36,9 @@ namespace TurnBasedTactics.Grid
         public IReadOnlyList<IGridOccupant> Occupants => occupants;
         public bool HasOccupant => occupants.Count > 0;
         public bool IsObstacle => isObstacle;
+
+        /// <summary>Cover yang diberikan obstacle di tile ini ke tile tetangga (None bila bukan obstacle).</summary>
+        public CoverType ObstacleCover => obstacleCover;
 
         /// <summary>Tile bisa dimasuki unit bila tidak terhalang obstacle dan tidak sedang ditempati.</summary>
         public bool IsWalkable => !isObstacle && occupants.Count == 0;
@@ -60,14 +65,18 @@ namespace TurnBasedTactics.Grid
             }
         }
 
-        public void SetObstacle(bool value)
+        /// <param name="value">Apakah tile terhalang.</param>
+        /// <param name="cover">Tingkat cover yang diberikan obstacle ini (diabaikan bila value = false).</param>
+        public void SetObstacle(bool value, CoverType cover = CoverType.Full)
         {
-            if (isObstacle == value)
+            CoverType newCover = value ? cover : CoverType.None;
+            if (isObstacle == value && obstacleCover == newCover)
             {
                 return;
             }
 
             isObstacle = value;
+            obstacleCover = newCover;
             OnChanged?.Invoke(this);
         }
 
@@ -88,7 +97,7 @@ namespace TurnBasedTactics.Grid
 
             if (isObstacle)
             {
-                builder.Append("\nOBSTACLE");
+                builder.Append(obstacleCover == CoverType.Half ? "\nHALF COVER" : "\nOBSTACLE");
             }
 
             for (int i = 0; i < occupants.Count; i++)

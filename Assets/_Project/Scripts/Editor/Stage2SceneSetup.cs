@@ -24,8 +24,8 @@ namespace TurnBasedTactics.EditorTools
     public static class Stage2SceneSetup
     {
         private const string PlayerDefinitionPath = "Assets/_Project/ScriptableObjects/UnitClasses/UD_Assault.asset";
-        private const string EnemyDefinitionPath = "Assets/_Project/ScriptableObjects/Enemies/UD_Crabman.asset";
-        private const string EnemyMaterialPath = "Assets/_Project/Art/Materials/M_Enemy.mat";
+        internal const string EnemyDefinitionPath = "Assets/_Project/ScriptableObjects/Enemies/UD_Crabman.asset";
+        internal const string EnemyMaterialPath = "Assets/_Project/Art/Materials/M_Enemy.mat";
         private const string UnitMaterialPath = "Assets/_Project/Art/Materials/M_TestUnit.mat";
         private const string AutoRunSessionKey = "TBT_Stage2SetupAutoRunChecked";
         private const float CellSize = 2f;
@@ -127,7 +127,7 @@ namespace TurnBasedTactics.EditorTools
             Debug.Log("[Stage2SceneSetup] Selesai. Tekan Play: tap unit biru, tap tile untuk preview, tap lagi untuk bergerak.");
         }
 
-        private static void CreateUnit(Transform parent, string unitName, Vector2Int tile, UnitDefinition definition,
+        internal static void CreateUnit(Transform parent, string unitName, Vector2Int tile, UnitDefinition definition,
             Material material, bool isEnemy)
         {
             GameObject unitObject = GameObject.CreatePrimitive(PrimitiveType.Capsule);
@@ -144,7 +144,7 @@ namespace TurnBasedTactics.EditorTools
             unitSo.ApplyModifiedPropertiesWithoutUndo();
         }
 
-        private static UnitDefinition CreateOrLoadDefinition(string path, string displayName, int maxActionPoints,
+        internal static UnitDefinition CreateOrLoadDefinition(string path, string displayName, int maxActionPoints,
             int tilesPerActionPoint, float moveSpeed)
         {
             UnitDefinition definition = AssetDatabase.LoadAssetAtPath<UnitDefinition>(path);

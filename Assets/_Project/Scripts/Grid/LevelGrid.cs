@@ -1,4 +1,5 @@
 using System;
+using TurnBasedTactics.Combat;
 using UnityEngine;
 
 namespace TurnBasedTactics.Grid
@@ -6,7 +7,7 @@ namespace TurnBasedTactics.Grid
     /// <summary>
     /// Jembatan antara GridSystem (C# murni) dan Scene Unity.
     /// - Membuat GridSystem&lt;GridObject&gt; dari setting di Inspector.
-    /// - Memindai obstacle di Scene memakai Physics.CheckBox.
+    /// - Memindai obstacle (dan tingkat cover-nya) di Scene memakai Physics.OverlapBoxNonAlloc.
     /// - Menyediakan API untuk unit (tambah/hapus/pindah occupant).
     /// - Menyiarkan event saat tile berubah, sehingga visual/UI cukup subscribe.
     ///
@@ -53,6 +54,9 @@ namespace TurnBasedTactics.Grid
         [SerializeField] private Color gizmoColor = new Color(0f, 1f, 1f, 0.35f);
 
         private GridSystem<GridObject> gridSystem;
+
+        // Buffer tetap untuk OverlapBoxNonAlloc (tanpa alokasi saat scan ulang).
+        private readonly Collider[] overlapBuffer = new Collider[8];
 
         public GridSystem<GridObject> GridSystem => gridSystem;
         public int Width => width;
@@ -110,7 +114,7 @@ namespace TurnBasedTactics.Grid
 
         /// <summary>
         /// Cek setiap tile: adakah collider di layer obstacle di atas tile tersebut?
-        /// Physics.CheckBox tidak mengalokasikan array (beda dengan OverlapBox), aman untuk mobile.
+        /// OverlapBoxNonAlloc menulis ke buffer tetap (beda dengan OverlapBox yang membuat array baru), aman untuk mobile.
         /// Panggil ulang bila obstacle di Scene berubah (mis. tembok hancur).
         /// </summary>
         public void ScanObstacles()
@@ -128,18 +132,35 @@ namespace TurnBasedTactics.Grid
                 {
                     GridPosition gridPosition = new GridPosition(x, z);
                     Vector3 center = gridSystem.GetWorldPosition(gridPosition) + verticalOffset;
-                    bool blocked = obstacleLayerMask.value != 0 &&
-                                   Physics.CheckBox(center, halfExtents, Quaternion.identity, obstacleLayerMask, QueryTriggerInteraction.Ignore);
-                    gridSystem.GetGridObject(gridPosition).SetObstacle(blocked);
+
+                    int hitCount = obstacleLayerMask.value == 0
+                        ? 0
+                        : Physics.OverlapBoxNonAlloc(center, halfExtents, overlapBuffer, Quaternion.identity,
+                            obstacleLayerMask, QueryTriggerInteraction.Ignore);
+
+                    // Cover tile = cover tertinggi dari semua obstacle yang menyentuhnya.
+                    // GetComponentInParent di sini aman: scan hanya saat load/perubahan map, bukan per frame.
+                    CoverType cover = CoverType.None;
+                    for (int i = 0; i < hitCount; i++)
+                    {
+                        CoverObject coverObject = overlapBuffer[i].GetComponentInParent<CoverObject>();
+                        CoverType hitCover = coverObject != null ? coverObject.CoverType : CoverType.Full;
+                        if (hitCover > cover)
+                        {
+                            cover = hitCover;
+                        }
+                    }
+
+                    gridSystem.GetGridObject(gridPosition).SetObstacle(hitCount > 0, cover == CoverType.None ? CoverType.Full : cover);
                 }
             }
         }
 
-        public void SetObstacle(GridPosition gridPosition, bool isObstacle)
+        public void SetObstacle(GridPosition gridPosition, bool isObstacle, CoverType cover = CoverType.Full)
         {
             if (gridSystem.TryGetGridObject(gridPosition, out GridObject gridObject))
             {
-                gridObject.SetObstacle(isObstacle);
+                gridObject.SetObstacle(isObstacle, cover);
             }
         }
 

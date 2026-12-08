@@ -105,3 +105,29 @@ atau lewat **Tools > Turn Based Tactics > Setup Tahap 2 (Unit & Pathfinding)**).
 | Tap tile yang sama | Unit berjalan, AP berkurang, jangkauan mengecil |
 | Tap unit biru lain | Seleksi pindah, kamera fokus ke unit |
 | END TURN / Enter | Giliran +1, AP semua unit kembali 4 |
+
+---
+
+# Tahap 3: Cover & Line of Sight
+
+Setup otomatis: `Scripts/Editor/Stage3SceneSetup.cs` (jalan sekali bila `M_HalfCover.mat` belum ada,
+atau **Tools > Turn Based Tactics > Setup Tahap 3 (Cover & LoS)**). Yang dibuat:
+- `CoverObject` (Full) di semua kubus `Obstacles`
+- Root `HalfCovers`: tembok rendah 1 m (Half cover) di (8,7), (9,7), (4,5), (5,5), (1,3)
+- Musuh `Crabman_2` di (6,8) di balik tembok penuh (6,7)
+- `LineOfSightSystem` (Blocking Layers = Obstacle) dan `CombatPreviewVisual`
+
+| Script | Fungsi |
+|---|---|
+| `CoverType` / `CoverObject` | Tandai obstacle sebagai Half/Full cover (tanpa komponen = Full) |
+| `LevelGrid.ScanObstacles` | Sekarang juga membaca tingkat cover tiap tile (`OverlapBoxNonAlloc`) |
+| `CoverSystem` | Cover per sisi tile, cover terhadap penyerang (dot product + ambang flanking) |
+| `LineOfSightSystem` | 6 `Physics.Linecast` dari mata (1.6 m) ke kepala/dada/bahu/pinggang/kaki target |
+| `CombatPreviewVisual` | Perisai cover di tepi tile + garis LoS & label ke tiap musuh (ObjectPool) |
+
+## Tes
+| Cek | Hasil |
+|---|---|
+| Play | Garis dari unit terpilih ke tiap musuh: hijau = terlihat penuh, kuning = sebagian, merah = tertutup |
+| Tap tile di sebelah tembok | Perisai kuning (Half) / biru (Full) di sisi tile + garis LoS dihitung dari posisi tujuan |
+| Tap musuh | Console: `[LoS] ... x/6 titik tubuh terlihat, cover musuh, cover kamu` |

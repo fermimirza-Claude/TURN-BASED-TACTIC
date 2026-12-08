@@ -29,6 +29,12 @@ namespace TurnBasedTactics.Actions
         /// <summary>Parameter: biaya AP jalur yang sedang di-preview (0 = tidak ada preview).</summary>
         public event Action<int> OnPathPreviewChanged;
 
+        /// <summary>Tile tujuan preview berubah (null = tidak ada preview).</summary>
+        public event Action<GridPosition?> OnPreviewTargetChanged;
+
+        /// <summary>Pemain men-tap unit musuh.</summary>
+        public event Action<Unit> OnEnemyTapped;
+
         [SerializeField] private CameraController cameraController;
 
         [Tooltip("Geser kamera ke unit yang dipilih.")]
@@ -65,6 +71,9 @@ namespace TurnBasedTactics.Actions
 
         public Unit SelectedUnit => selectedUnit;
         public bool IsBusy => isBusy;
+
+        /// <summary>Tile tujuan preview, atau null.</summary>
+        public GridPosition? PreviewTarget => hasPreview ? previewTarget : (GridPosition?)null;
 
         private void Awake()
         {
@@ -154,7 +163,7 @@ namespace TurnBasedTactics.Actions
             {
                 if (tappedUnit.IsEnemy)
                 {
-                    Debug.Log($"[UnitActionSystem] Musuh '{tappedUnit.name}' di {tapped}. (Aksi tembak hadir di tahap berikutnya.)");
+                    OnEnemyTapped?.Invoke(tappedUnit);
                 }
                 else if (tappedUnit != selectedUnit)
                 {
@@ -219,6 +228,7 @@ namespace TurnBasedTactics.Actions
 
             RefreshVisual();
             OnPathPreviewChanged?.Invoke(previewActionPointCost);
+            OnPreviewTargetChanged?.Invoke(target);
             Debug.Log($"[UnitActionSystem] Preview ke {target}: {previewPath.Count - 1} langkah, biaya {pathCost} MP = {previewActionPointCost} AP. Tap lagi untuk bergerak.");
         }
 
@@ -264,6 +274,7 @@ namespace TurnBasedTactics.Actions
             if (had)
             {
                 OnPathPreviewChanged?.Invoke(0);
+                OnPreviewTargetChanged?.Invoke(null);
             }
         }
 
