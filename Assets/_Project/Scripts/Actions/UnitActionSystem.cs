@@ -108,6 +108,7 @@ namespace TurnBasedTactics.Actions
             if (TurnSystem.Instance != null)
             {
                 TurnSystem.Instance.OnTurnChanged += HandleTurnChanged;
+                TurnSystem.Instance.OnPhaseChanged += HandlePhaseChanged;
             }
         }
 
@@ -130,6 +131,7 @@ namespace TurnBasedTactics.Actions
             if (TurnSystem.Instance != null)
             {
                 TurnSystem.Instance.OnTurnChanged -= HandleTurnChanged;
+                TurnSystem.Instance.OnPhaseChanged -= HandlePhaseChanged;
             }
 
             if (Instance == this)
@@ -161,7 +163,7 @@ namespace TurnBasedTactics.Actions
 
         private void HandleTap(Vector2 screenPosition)
         {
-            if (isBusy || ScreenInputBlocker.IsBlocked(screenPosition) || !levelGrid.TryGetGridPositionFromScreen(targetCamera, screenPosition, out GridPosition tapped))
+            if (isBusy || !IsPlayerPhase || ScreenInputBlocker.IsBlocked(screenPosition) || !levelGrid.TryGetGridPositionFromScreen(targetCamera, screenPosition, out GridPosition tapped))
             {
                 return;
             }
@@ -268,6 +270,29 @@ namespace TurnBasedTactics.Actions
             ClearPreview();
         }
 
+        /// <summary>
+        /// Aksi Overwatch untuk unit terpilih (dipanggil tombol UI). Sisa AP habis, unit siaga
+        /// menembak musuh pertama yang lewat dalam jangkauan + LoS di fase Musuh.
+        /// </summary>
+        public bool TryOverwatchSelected()
+        {
+            if (selectedUnit == null || isBusy || !IsPlayerPhase || OverwatchSystem.Instance == null)
+            {
+                return false;
+            }
+
+            if (!OverwatchSystem.Instance.TryEnterOverwatch(selectedUnit, out string reason))
+            {
+                OnActionBlocked?.Invoke(reason);
+                return false;
+            }
+
+            ClearPreview();
+            RefreshReachable();
+            RefreshVisual();
+            return true;
+        }
+
         private void TryStartAim(Unit enemy)
         {
             FreeAimController aim = FreeAimController.Instance;
@@ -346,7 +371,7 @@ namespace TurnBasedTactics.Actions
         {
             gridVisual.ClearOverlay();
 
-            if (selectedUnit == null || isBusy)
+            if (selectedUnit == null || isBusy || !IsPlayerPhase)
             {
                 gridVisual.SetSelected(null);
                 return;
@@ -454,6 +479,22 @@ namespace TurnBasedTactics.Actions
                 ClearPreview();
                 RefreshReachable();
                 RefreshVisual();
+            }
+        }
+
+        /// <summary>Input pemain hanya berlaku di fase Pemain (fase Musuh dijalankan AI).</summary>
+        private static bool IsPlayerPhase => TurnSystem.Instance == null || TurnSystem.Instance.IsPlayerPhase;
+
+        private void HandlePhaseChanged(TurnPhase phase)
+        {
+            ClearPreview();
+            RefreshReachable();
+            RefreshVisual();
+
+            // Kamera mengikuti musuh selama fase Musuh; kembalikan ke unit terpilih saat giliran pemain.
+            if (phase == TurnPhase.Player && selectedUnit != null && cameraController != null)
+            {
+                cameraController.FocusOn(selectedUnit.transform.position);
             }
         }
 

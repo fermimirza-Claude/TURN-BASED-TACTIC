@@ -199,3 +199,32 @@ Kepala = spread x1.25, Badan = pendarahan 10 HP tiap awal giliran. Damage ke bag
 Catatan Android: hitbox memakai primitive collider (Sphere/Box), jauh lebih murah dari MeshCollider.
 Pencarian BodyPart saat estimasi memakai array 5 collider (tanpa GetComponent per raycast); teks UI dibangun
 ulang hanya saat bidikan/HP berubah.
+
+---
+
+# Tahap 6: Giliran Musuh (AI) & Overwatch
+
+Setup otomatis: `Scripts/Editor/Stage6SceneSetup.cs` (jalan sekali bila penanda `Scenes/.stage6_done` belum ada,
+atau **Tools > Turn Based Tactics > Setup Tahap 6 (AI Musuh & Overwatch)**, aman diulang). Yang dibuat:
+- `OverwatchSystem` (Projectile Mask = Ground | Obstacle | Unit, jangkauan 8 tile)
+- `EnemyAI` (Camera Controller, Projectile Mask, bobot skor tile di Inspector)
+
+| Script | Fungsi |
+|---|---|
+| `TurnSystem` | Dua fase: Pemain → END TURN → Musuh (AP musuh diisi, AI jalan) → giliran baru. Event `OnPhaseChanged`, `OnBattleEnded` (menang/kalah) |
+| `ITurnPhaseRunner` | Interface fase; AI mendaftar ke TurnSystem tanpa TurnSystem tahu kelas AI |
+| `BurstFire` | Matematika spread + penembakan burst yang dipakai bersama pemain, AI, dan Overwatch |
+| `EnemyAI` | Utility AI: nilai tiap tile (LoS ke target, cover, risiko terekspos, jarak ideal, biaya AP), jalan, tembak; tanpa target → Overwatch. Penilaian dicicil 12 tile/frame |
+| `OverwatchSystem` | Siaga (habiskan sisa AP); saat lawan tiba di tile dalam jangkauan + LoS: gerak di-pause, tembak 1 burst, lanjut bila masih hidup |
+| `Unit` | Event `OnAnyUnitTileReached`, `PauseMovement/ResumeMovement`, `IsOnOverwatch` (label `[OW]`), mati saat berjalan tetap memanggil callback |
+
+## Tes
+| Cek | Hasil |
+|---|---|
+| OVERWATCH / tombol O | AP jadi 0, label `[OW]`, lingkaran biru jangkauan |
+| END TURN / Enter | Banner "FASE MUSUH...", kamera mengikuti musuh, musuh bergerak lalu menembak, lalu Giliran 2 |
+| Musuh lewat zona siaga pemain | `[Overwatch] ... bereaksi menembak` di tengah jalan |
+| Musuh tanpa target | Masuk Overwatch (lingkaran merah); pemain yang lewat ditembak |
+| Semua unit pemain mati | Banner KALAH (semua musuh mati = MENANG) |
+
+Tuning di Inspector `EnemyAI`: `Aim Spread Multiplier` (1.5 = AI sedikit kurang akurat dari pemain), bobot cover/LoS.

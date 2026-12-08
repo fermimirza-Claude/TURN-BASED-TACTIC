@@ -18,6 +18,8 @@ namespace TurnBasedTactics.Debugging
 
         private GUIStyle labelStyle;
         private GUIStyle buttonStyle;
+        private GUIStyle bannerStyle;
+        private bool battleWon;
         private int previewCost;
         private bool subscribed;
         private string blockedMessage;
@@ -33,12 +35,22 @@ namespace TurnBasedTactics.Debugging
                     blockedMessage = reason;
                     blockedMessageUntil = Time.time + 2.5f;
                 };
+                if (TurnSystem.Instance != null)
+                {
+                    TurnSystem.Instance.OnBattleEnded += won => battleWon = won;
+                }
+
                 subscribed = true;
             }
 
             if (Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.KeypadEnter))
             {
                 EndTurn();
+            }
+
+            if (Input.GetKeyDown(KeyCode.O) && UnitActionSystem.Instance != null)
+            {
+                UnitActionSystem.Instance.TryOverwatchSelected();
             }
 
 #if UNITY_EDITOR
@@ -65,7 +77,8 @@ namespace TurnBasedTactics.Debugging
 
         private void EndTurn()
         {
-            if (TurnSystem.Instance != null && (UnitActionSystem.Instance == null || !UnitActionSystem.Instance.IsBusy))
+            if (TurnSystem.Instance != null && TurnSystem.Instance.IsPlayerPhase &&
+                (UnitActionSystem.Instance == null || !UnitActionSystem.Instance.IsBusy))
             {
                 TurnSystem.Instance.EndTurn();
             }
@@ -79,6 +92,8 @@ namespace TurnBasedTactics.Debugging
             {
                 labelStyle = new GUIStyle(GUI.skin.label) { fontSize = 20, fontStyle = FontStyle.Bold };
                 buttonStyle = new GUIStyle(GUI.skin.button) { fontSize = 22, fontStyle = FontStyle.Bold };
+                bannerStyle = new GUIStyle(GUI.skin.label) { fontSize = 32, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+                bannerStyle.normal.textColor = new Color(1f, 0.45f, 0.35f);
             }
 
             Matrix4x4 previousMatrix = GUI.matrix;
@@ -114,17 +129,36 @@ namespace TurnBasedTactics.Debugging
                 GUI.Label(new Rect(16, 72, 600, 30), $"Gerak: {previewCost} AP  (tap lagi untuk konfirmasi)", labelStyle);
             }
 
+            bool playerPhase = TurnSystem.Instance == null || TurnSystem.Instance.IsPlayerPhase;
+            if (TurnSystem.Instance != null && TurnSystem.Instance.BattleEnded)
+            {
+                GUI.Label(new Rect(0, 300, width, 60), battleWon ? "MENANG!" : "KALAH!", bannerStyle);
+            }
+            else if (!playerPhase)
+            {
+                GUI.Label(new Rect(0, 12, width, 40), "FASE MUSUH...", bannerStyle);
+            }
+
             Rect buttonRect = new Rect(width - 196, 16, 180, 64);
+            Rect overwatchRect = new Rect(width - 196, 88, 180, 64);
 
-            // Daftarkan area tombol (dikonversi ke pixel layar, sumbu Y dibalik: GUI y-down, Input y-up)
+            // Daftarkan area kedua tombol (dikonversi ke pixel layar, sumbu Y dibalik: GUI y-down, Input y-up)
             // supaya tap di tombol tidak dianggap tap tile.
-            ScreenInputBlocker.SetBlocker(this, new Rect(buttonRect.x * scale, Screen.height - (buttonRect.yMax * scale),
-                buttonRect.width * scale, buttonRect.height * scale));
+            ScreenInputBlocker.SetBlocker(this, new Rect(buttonRect.x * scale, Screen.height - (overwatchRect.yMax * scale),
+                buttonRect.width * scale, (overwatchRect.yMax - buttonRect.y) * scale));
 
+            GUI.enabled = playerPhase && !busy;
             if (GUI.Button(buttonRect, "END TURN", buttonStyle))
             {
                 EndTurn();
             }
+
+            if (unit != null && GUI.Button(overwatchRect, unit.IsOnOverwatch ? "SIAGA" : "OVERWATCH", buttonStyle))
+            {
+                UnitActionSystem.Instance.TryOverwatchSelected();
+            }
+
+            GUI.enabled = true;
 
             GUI.matrix = previousMatrix;
         }

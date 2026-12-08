@@ -27,6 +27,12 @@ namespace TurnBasedTactics.Units
         /// <summary>Dipanggil saat AP unit mana pun berubah.</summary>
         public static event Action<Unit> OnAnyActionPointsChanged;
 
+        /// <summary>
+        /// Dipanggil setiap unit mana pun tiba di tile baru saat berjalan (posisi grid sudah diperbarui).
+        /// Dipakai Overwatch untuk memotong gerakan di tengah jalan.
+        /// </summary>
+        public static event Action<Unit> OnAnyUnitTileReached;
+
         /// <summary>Dipanggil saat unit mana pun mati.</summary>
         public static event Action<Unit> OnAnyUnitDied;
 
@@ -54,11 +60,33 @@ namespace TurnBasedTactics.Units
         private readonly List<GridPosition> waypointGrid = new List<GridPosition>(32);
         private int waypointIndex;
         private bool isMoving;
+        private bool isMovementPaused;
+        private bool isOnOverwatch;
         private Action onMoveComplete;
 
         public UnitDefinition Definition => definition;
         public bool IsEnemy => isEnemy;
         public bool IsMoving => isMoving;
+        public bool IsMovementPaused => isMovementPaused;
+
+        /// <summary>Status siaga Overwatch (diatur OverwatchSystem; ditampilkan di label "OW").</summary>
+        public bool IsOnOverwatch
+        {
+            get => isOnOverwatch;
+            set
+            {
+                if (isOnOverwatch == value)
+                {
+                    return;
+                }
+
+                isOnOverwatch = value;
+                if (isRegistered && LevelGrid.Instance != null)
+                {
+                    LevelGrid.Instance.NotifyGridObjectChanged(gridPosition);
+                }
+            }
+        }
         public int ActionPoints => actionPoints;
         public int MaxActionPoints => definition != null ? definition.MaxActionPoints : 4;
         public GridPosition GridPosition => gridPosition;
@@ -79,11 +107,22 @@ namespace TurnBasedTactics.Units
         /// <summary>Pengali biaya gerak (1 = normal). Diubah oleh UnitLimbs saat kaki hancur.</summary>
         public float MoveCostMultiplier { get; set; } = 1f;
 
-        public string OccupantName => definition == null
-            ? name
-            : limbs != null && limbs.StatusText.Length > 0
-                ? $"{definition.DisplayName}\n{actionPoints} AP | {hitPoints} HP\n{limbs.StatusText}"
-                : $"{definition.DisplayName}\n{actionPoints} AP | {hitPoints} HP";
+        public string OccupantName
+        {
+            get
+            {
+                if (definition == null)
+                {
+                    return name;
+                }
+
+                // Dibaca hanya saat label tile di-refresh (event), bukan tiap frame.
+                string header = isOnOverwatch ? $"{definition.DisplayName} [OW]" : definition.DisplayName;
+                return limbs != null && limbs.StatusText.Length > 0
+                    ? $"{header}\n{actionPoints} AP | {hitPoints} HP\n{limbs.StatusText}"
+                    : $"{header}\n{actionPoints} AP | {hitPoints} HP";
+            }
+        }
         public Transform OccupantTransform => transform;
 
         /// <summary>Movement point yang didapat dari 1 AP.</summary>
@@ -137,7 +176,7 @@ namespace TurnBasedTactics.Units
 
         private void Update()
         {
-            if (isMoving)
+            if (isMoving && !isMovementPaused)
             {
                 TickMovement(Time.deltaTime);
             }
@@ -226,6 +265,18 @@ namespace TurnBasedTactics.Units
         private void Die()
         {
             Debug.Log($"[Unit] '{name}' tewas.");
+            isOnOverwatch = false;
+
+            // Mati di tengah jalan (mis. kena Overwatch): hentikan gerak dan tetap panggil callback,
+            // supaya pemanggil (UnitActionSystem / AI) tidak menunggu selamanya.
+            if (isMoving)
+            {
+                isMoving = false;
+                isMovementPaused = false;
+                Action callback = onMoveComplete;
+                onMoveComplete = null;
+                callback?.Invoke();
+            }
 
             if (isRegistered && LevelGrid.Instance != null)
             {
@@ -271,11 +322,38 @@ namespace TurnBasedTactics.Units
             waypointIndex = 0;
             onMoveComplete = onComplete;
             isMoving = true;
+            isMovementPaused = false;
             OnMoveStarted?.Invoke(this);
+        }
+
+        /// <summary>Hentikan sementara gerak (dipakai Overwatch saat menembak unit yang sedang lewat).</summary>
+        public void PauseMovement()
+        {
+            if (isMoving)
+            {
+                isMovementPaused = true;
+            }
+        }
+
+        public void ResumeMovement()
+        {
+            isMovementPaused = false;
         }
 
         private void TickMovement(float deltaTime)
         {
+            // Semua waypoint sudah dicapai: selesai. Dicek di awal frame berikutnya (bukan langsung saat tiba)
+            // supaya listener OnAnyUnitTileReached sempat mem-pause gerak di tile terakhir.
+            if (waypointIndex >= waypoints.Count)
+            {
+                isMoving = false;
+                Action callback = onMoveComplete;
+                onMoveComplete = null;
+                OnMoveFinished?.Invoke(this);
+                callback?.Invoke();
+                return;
+            }
+
             Vector3 target = waypoints[waypointIndex];
             Vector3 toTarget = target - transform.position;
             float speed = definition != null ? definition.MoveSpeed : 5f;
@@ -293,22 +371,13 @@ namespace TurnBasedTactics.Units
             if (toTarget.sqrMagnitude <= step * step)
             {
                 // Sampai di waypoint: tempel ke titik, update occupancy grid per tile
-                // (supaya unit lain/overwatch nanti tahu posisi real-time).
+                // (supaya unit lain/overwatch tahu posisi real-time), lalu beri tahu listener.
                 transform.position = target;
                 GridPosition reached = waypointGrid[waypointIndex];
                 LevelGrid.Instance.MoveOccupant(this, gridPosition, reached);
                 gridPosition = reached;
-
                 waypointIndex++;
-                if (waypointIndex >= waypoints.Count)
-                {
-                    isMoving = false;
-                    Action callback = onMoveComplete;
-                    onMoveComplete = null;
-                    OnMoveFinished?.Invoke(this);
-                    callback?.Invoke();
-                }
-
+                OnAnyUnitTileReached?.Invoke(this);
                 return;
             }
 

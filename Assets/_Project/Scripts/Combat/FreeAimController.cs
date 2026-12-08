@@ -73,8 +73,7 @@ namespace TurnBasedTactics.Combat
         private Vector3 aimPoint;
         private Vector3 lastEstimatedDirection;
         private int estimatedHitPercent;
-        private int pendingProjectiles;
-        private int bulletsOnTarget;
+        private readonly BurstResult burstResult = new BurstResult();
 
         private LineRenderer outerCircle;
         private LineRenderer innerCircle;
@@ -109,7 +108,7 @@ namespace TurnBasedTactics.Combat
             System.Random random = new System.Random(1234);
             for (int i = 0; i < sampleOffsets.Length; i++)
             {
-                sampleOffsets[i] = RandomSpreadOffset((float)random.NextDouble(), (float)random.NextDouble());
+                sampleOffsets[i] = BurstFire.RandomSpreadOffset((float)random.NextDouble(), (float)random.NextDouble());
             }
         }
 
@@ -171,8 +170,7 @@ namespace TurnBasedTactics.Combat
             onAimFinished = onFinished;
 
             // Debuff limb penembak (tangan/kepala hancur) memperbesar kerucut sebaran.
-            float spreadMultiplier = shooterUnit.Limbs != null ? shooterUnit.Limbs.SpreadMultiplier : 1f;
-            effectiveSpreadAngle = Mathf.Min(weapon.SpreadAngle * spreadMultiplier, 45f);
+            effectiveSpreadAngle = BurstFire.GetSpreadAngle(shooterUnit, weapon);
             isAiming = true;
             isFiring = false;
 
@@ -252,7 +250,6 @@ namespace TurnBasedTactics.Combat
             Quaternion aimRotation = Quaternion.Euler(aimPitch, aimYaw, 0f);
             Vector3 eye = GetEyePosition();
             Vector3 forward = aimRotation * Vector3.forward;
-            Vector3 right = aimRotation * Vector3.right;
 
             // 1) Kamera di belakang bahu, sejajar arah bidik.
             Vector3 cameraPosition = eye + aimRotation * shoulderOffset;
@@ -267,7 +264,7 @@ namespace TurnBasedTactics.Combat
             aimPoint = hasAimHit ? hit.point : cameraPosition + forward * range;
             Collider newAimedCollider = hasAimHit ? hit.collider : null;
 
-            muzzlePosition = eye + right * 0.3f + forward * 0.7f;
+            muzzlePosition = BurstFire.GetMuzzlePosition(eye, forward);
             Vector3 toAim = aimPoint - muzzlePosition;
             float distance = Mathf.Max(0.5f, toAim.magnitude);
             aimDirection = toAim / distance;
@@ -301,7 +298,7 @@ namespace TurnBasedTactics.Combat
             int hits = 0;
             for (int i = 0; i < sampleOffsets.Length; i++)
             {
-                Vector3 direction = SpreadDirection(aimDirection, sampleOffsets[i], effectiveSpreadAngle);
+                Vector3 direction = BurstFire.SpreadDirection(aimDirection, sampleOffsets[i], effectiveSpreadAngle);
                 if (!Physics.Raycast(muzzlePosition, direction, out RaycastHit hit, weapon.MaxRange, projectileMask,
                         QueryTriggerInteraction.Ignore) || !target.OwnsCollider(hit.collider))
                 {
@@ -328,34 +325,14 @@ namespace TurnBasedTactics.Combat
         {
             isFiring = true;
             infoText = "Menembak...";
-            pendingProjectiles = 0;
-            bulletsOnTarget = 0;
-            int bullets = weapon.BulletsPerShot;
-            WaitForSeconds interval = new WaitForSeconds(weapon.TimeBetweenBullets);
 
-            for (int i = 0; i < bullets; i++)
-            {
-                Vector2 offset = RandomSpreadOffset(UnityEngine.Random.value, UnityEngine.Random.value);
-                Vector3 direction = SpreadDirection(aimDirection, offset, effectiveSpreadAngle);
-                pendingProjectiles++;
+            // Penembakan dipakai bersama AI & Overwatch (BurstFire); di sini hanya UI/flow pemain.
+            yield return BurstFire.Fire(shooter, target, weapon, muzzlePosition, aimDirection, effectiveSpreadAngle,
+                projectileMask, burstResult, HandleProjectileHit);
 
-                ProjectilePool.Instance.Fire(muzzlePosition, direction, weapon.ProjectileSpeed, weapon.MaxRange,
-                    weapon.DamagePerBullet, projectileMask, shooter.transform, HandleProjectileHit);
-
-                if (i < bullets - 1)
-                {
-                    yield return interval;
-                }
-            }
-
-            while (pendingProjectiles > 0)
-            {
-                yield return null;
-            }
-
-            Debug.Log($"[FreeAim] {shooter.name} menembak {bullets} peluru: {bulletsOnTarget} kena '{target.name}'.");
-            infoText = $"{bulletsOnTarget} dari {bullets} peluru kena";
-            OnShotResolved?.Invoke(bulletsOnTarget, bullets);
+            Debug.Log($"[FreeAim] {shooter.name} menembak {burstResult.Fired} peluru: {burstResult.OnTarget} kena '{target.name}'.");
+            infoText = $"{burstResult.OnTarget} dari {burstResult.Fired} peluru kena";
+            OnShotResolved?.Invoke(burstResult.OnTarget, burstResult.Fired);
 
             // Beri waktu pemain melihat hasil sebelum kamera kembali.
             yield return new WaitForSeconds(0.7f);
@@ -364,10 +341,8 @@ namespace TurnBasedTactics.Combat
 
         private void HandleProjectileHit(ProjectileHit hit)
         {
-            pendingProjectiles--;
             if (target != null && target.OwnsCollider(hit.Collider))
             {
-                bulletsOnTarget++;
                 RebuildTargetLimbText();
             }
         }
@@ -386,34 +361,6 @@ namespace TurnBasedTactics.Combat
             target = null;
             callback?.Invoke();
             OnAimEnded?.Invoke();
-        }
-
-        // ------------------------------------------------------------------
-        // Matematika sebaran
-        // ------------------------------------------------------------------
-
-        /// <summary>
-        /// Titik acak di dalam lingkaran satuan. Jari-jari r = u (linear, bukan sqrt(u)):
-        /// distribusi ini memusat ke tengah sehingga P(r &lt; 0.5) = 50%, sesuai arti lingkaran dalam reticle
-        /// ("setengah peluru jatuh di lingkaran dalam"). Dengan sqrt(u) (seragam per luas) hanya 25%.
-        /// </summary>
-        private static Vector2 RandomSpreadOffset(float u1, float u2)
-        {
-            float angle = u1 * Mathf.PI * 2f;
-            float radius = u2;
-            return new Vector2(Mathf.Cos(angle) * radius, Mathf.Sin(angle) * radius);
-        }
-
-        /// <summary>
-        /// Ubah offset 2D (dalam lingkaran satuan) menjadi arah 3D di dalam kerucut sebaran.
-        /// Bayangkan bidang di jarak 1 m di depan moncong: lingkaran luar di bidang itu berjari-jari tan(sudut).
-        /// Titik (x * tan, y * tan, 1) di ruang lokal arah tembak, dinormalisasi, adalah arah peluru.
-        /// </summary>
-        private static Vector3 SpreadDirection(Vector3 forward, Vector2 offset, float spreadAngle)
-        {
-            float tan = Mathf.Tan(spreadAngle * Mathf.Deg2Rad);
-            Vector3 local = new Vector3(offset.x * tan, offset.y * tan, 1f);
-            return (Quaternion.LookRotation(forward) * local).normalized;
         }
 
         private Vector3 GetEyePosition()
