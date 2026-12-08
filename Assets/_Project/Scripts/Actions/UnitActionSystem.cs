@@ -55,6 +55,11 @@ namespace TurnBasedTactics.Actions
 
         [SerializeField] private Color pathPreviewColor = new Color(1f, 0.85f, 0.15f, 0.75f);
 
+        [Tooltip("Layer hitbox unit (default: layer 8 'Unit'). Tap di badan unit diutamakan daripada tile di belakangnya.")]
+        [SerializeField] private LayerMask unitTapMask = 1 << 8;
+
+        [SerializeField] private float unitTapMaxDistance = 200f;
+
         private TacticalInputReader input;
         private LevelGrid levelGrid;
         private GridSystemVisual gridVisual;
@@ -163,7 +168,20 @@ namespace TurnBasedTactics.Actions
 
         private void HandleTap(Vector2 screenPosition)
         {
-            if (isBusy || !IsPlayerPhase || ScreenInputBlocker.IsBlocked(screenPosition) || !levelGrid.TryGetGridPositionFromScreen(targetCamera, screenPosition, out GridPosition tapped))
+            if (isBusy || !IsPlayerPhase || ScreenInputBlocker.IsBlocked(screenPosition))
+            {
+                return;
+            }
+
+            // Unit berdiri ~2 m di atas tile; dari kamera miring, jari yang menekan badan/kepala unit
+            // jatuh ke tile DI BELAKANGNYA bila hanya memproyeksikan ke ground. Jadi raycast ke hitbox
+            // unit dulu (sekali per tap, bukan per frame), baru fallback ke proyeksi tile.
+            GridPosition tapped;
+            if (TryGetTappedUnit(screenPosition, out Unit hitUnit))
+            {
+                tapped = hitUnit.GridPosition;
+            }
+            else if (!levelGrid.TryGetGridPositionFromScreen(targetCamera, screenPosition, out tapped))
             {
                 return;
             }
@@ -274,6 +292,40 @@ namespace TurnBasedTactics.Actions
         /// Aksi Overwatch untuk unit terpilih (dipanggil tombol UI). Sisa AP habis, unit siaga
         /// menembak musuh pertama yang lewat dalam jangkauan + LoS di fase Musuh.
         /// </summary>
+        public void SelectNextUnit()
+        {
+            if (isBusy || !IsPlayerPhase)
+            {
+                return;
+            }
+
+            // Putar ke unit pemain hidup berikutnya setelah unit terpilih (wrap-around).
+            var units = Unit.AllUnits;
+            int start = selectedUnit != null ? IndexOf(units, selectedUnit) : -1;
+            for (int step = 1; step <= units.Count; step++)
+            {
+                Unit candidate = units[(start + step + units.Count) % units.Count];
+                if (!candidate.IsEnemy && !candidate.IsDead)
+                {
+                    SelectUnit(candidate);
+                    return;
+                }
+            }
+        }
+
+        private static int IndexOf(IReadOnlyList<Unit> units, Unit unit)
+        {
+            for (int i = 0; i < units.Count; i++)
+            {
+                if (units[i] == unit)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
         public bool TryOverwatchSelected()
         {
             if (selectedUnit == null || isBusy || !IsPlayerPhase || OverwatchSystem.Instance == null)
@@ -291,6 +343,20 @@ namespace TurnBasedTactics.Actions
             RefreshReachable();
             RefreshVisual();
             return true;
+        }
+
+        private bool TryGetTappedUnit(Vector2 screenPosition, out Unit unit)
+        {
+            unit = null;
+            Ray ray = targetCamera.ScreenPointToRay(screenPosition);
+            if (!Physics.Raycast(ray, out RaycastHit hit, unitTapMaxDistance, unitTapMask, QueryTriggerInteraction.Ignore))
+            {
+                return false;
+            }
+
+            // Hitbox ada di child "Body"; GetComponentInParent hanya dipanggil saat tap (event), aman untuk mobile.
+            unit = hit.collider.GetComponentInParent<Unit>();
+            return unit != null && !unit.IsDead;
         }
 
         private void TryStartAim(Unit enemy)

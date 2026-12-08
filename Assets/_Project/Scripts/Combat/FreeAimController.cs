@@ -27,6 +27,9 @@ namespace TurnBasedTactics.Combat
         public event Action<Unit, Unit> OnAimStarted;
         public event Action OnAimEnded;
 
+        /// <summary>Teks info bidikan / estimasi / HP bagian tubuh target berubah (untuk UI uGUI).</summary>
+        public event Action OnAimTextChanged;
+
         /// <summary>Parameter: peluru kena target, total peluru.</summary>
         public event Action<int, int> OnShotResolved;
 
@@ -35,6 +38,9 @@ namespace TurnBasedTactics.Combat
 
         [Tooltip("Layer yang bisa dikenai peluru: Obstacle + Unit + Ground.")]
         [SerializeField] private LayerMask projectileMask = ~0;
+
+        [Tooltip("Gambar tombol & teks IMGUI bawaan. Matikan bila HUD uGUI (BattleHud) sudah dipasang.")]
+        [SerializeField] private bool drawDebugGui = true;
 
         [Header("Kamera Bidik")]
         [Tooltip("Offset kamera dari mata penembak dalam ruang bidikan: X = kanan (bahu), Y = atas, Z = belakang (negatif).")]
@@ -95,6 +101,11 @@ namespace TurnBasedTactics.Combat
         private GUIStyle limbStyle;
 
         public bool IsAiming => isAiming;
+        public bool IsFiring => isFiring;
+        public WeaponDefinition CurrentWeapon => weapon;
+        public string InfoText => infoText;
+        public string PartEstimateText => partEstimateText;
+        public string TargetLimbText => targetLimbText;
 
         private void Awake()
         {
@@ -325,6 +336,7 @@ namespace TurnBasedTactics.Combat
         {
             isFiring = true;
             infoText = "Menembak...";
+            OnAimTextChanged?.Invoke();
 
             // Penembakan dipakai bersama AI & Overwatch (BurstFire); di sini hanya UI/flow pemain.
             yield return BurstFire.Fire(shooter, target, weapon, muzzlePosition, aimDirection, effectiveSpreadAngle,
@@ -332,6 +344,7 @@ namespace TurnBasedTactics.Combat
 
             Debug.Log($"[FreeAim] {shooter.name} menembak {burstResult.Fired} peluru: {burstResult.OnTarget} kena '{target.name}'.");
             infoText = $"{burstResult.OnTarget} dari {burstResult.Fired} peluru kena";
+            OnAimTextChanged?.Invoke();
             OnShotResolved?.Invoke(burstResult.OnTarget, burstResult.Fired);
 
             // Beri waktu pemain melihat hasil sebelum kamera kembali.
@@ -439,6 +452,7 @@ namespace TurnBasedTactics.Combat
             }
 
             partEstimateText = textBuilder.ToString();
+            OnAimTextChanged?.Invoke();
         }
 
         /// <summary>Panel HP per bagian tubuh target (dibangun ulang saat mulai bidik dan saat target kena).</summary>
@@ -476,11 +490,12 @@ namespace TurnBasedTactics.Combat
             }
 
             targetLimbText = textBuilder.ToString();
+            OnAimTextChanged?.Invoke();
         }
 
         private void OnGUI()
         {
-            if (!isAiming)
+            if (!isAiming || !drawDebugGui)
             {
                 ScreenInputBlocker.RemoveBlocker(this);
                 return;

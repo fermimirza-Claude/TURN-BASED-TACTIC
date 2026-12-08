@@ -76,6 +76,9 @@ namespace TurnBasedTactics.InputHandling
         private Vector2 pressStartPosition;
         private float pressStartTime;
         private bool isPressing;
+
+        // Sentuhan/klik yang DIMULAI di atas UI diabaikan seluruhnya (tidak jadi pan/tap) sampai dilepas.
+        private bool pressStartedOnUI;
         private bool isDragging;
         private bool tapCancelled;
         private Vector2 lastMousePosition;
@@ -165,6 +168,12 @@ namespace TurnBasedTactics.InputHandling
             switch (touch.phase)
             {
                 case TouchPhase.Began:
+                    if (ScreenInputBlocker.IsBlocked(touch.position))
+                    {
+                        pressStartedOnUI = true;
+                        break;
+                    }
+
                     BeginPress(touch.position);
                     if (wasMultiTouch)
                     {
@@ -175,6 +184,11 @@ namespace TurnBasedTactics.InputHandling
 
                 case TouchPhase.Moved:
                 case TouchPhase.Stationary:
+                    if (pressStartedOnUI)
+                    {
+                        break;
+                    }
+
                     if (!isPressing)
                     {
                         // Sentuhan sisa dari gesture dua jari; mulai tracking tanpa tap.
@@ -186,10 +200,16 @@ namespace TurnBasedTactics.InputHandling
                     break;
 
                 case TouchPhase.Ended:
-                    EndPress(touch.position);
+                    if (!pressStartedOnUI)
+                    {
+                        EndPress(touch.position);
+                    }
+
+                    pressStartedOnUI = false;
                     break;
 
                 case TouchPhase.Canceled:
+                    pressStartedOnUI = false;
                     ResetPress();
                     break;
             }
@@ -278,7 +298,7 @@ namespace TurnBasedTactics.InputHandling
             PointerPosition = mousePosition;
 
             // Klik kiri: tap atau drag-pan (sama seperti satu jari).
-            if (Input.GetMouseButtonDown(0))
+            if (Input.GetMouseButtonDown(0) && !ScreenInputBlocker.IsBlocked(mousePosition))
             {
                 BeginPress(mousePosition);
             }

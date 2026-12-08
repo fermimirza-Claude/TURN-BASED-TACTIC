@@ -1,0 +1,392 @@
+using TurnBasedTactics.Actions;
+using TurnBasedTactics.Combat;
+using TurnBasedTactics.Core;
+using TurnBasedTactics.Data;
+using TurnBasedTactics.Units;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+
+namespace TurnBasedTactics.UI
+{
+    /// <summary>
+    /// HUD pertempuran (uGUI) untuk mobile. Murni lapisan tampilan: TIDAK berisi aturan game,
+    /// hanya mendengar event dari sistem gameplay lalu memperbarui teks/bar, dan meneruskan tombol
+    /// ke API gameplay (UnitActionSystem, TurnSystem, FreeAimController).
+    ///
+    /// Performa Android:
+    ///   - Event-driven: tidak ada polling di Update (kecuali fade toast saat sedang tampil).
+    ///   - String hanya dibangun saat data berubah, bukan tiap frame → tidak ada sampah GC per frame.
+    ///   - Mengubah Text/bar membuat Canvas di-rebuild; karena jarang (per event), biayanya kecil.
+    ///     Untuk UI yang sering berubah (mis. timer), pisahkan ke Canvas sendiri.
+    /// </summary>
+    public class BattleHud : MonoBehaviour
+    {
+        [Header("Atas")]
+        [SerializeField] private Text turnText;
+        [SerializeField] private GameObject phaseBanner;
+        [SerializeField] private Text phaseText;
+
+        [Header("Panel Unit")]
+        [SerializeField] private GameObject unitPanel;
+        [SerializeField] private Text unitNameText;
+        [SerializeField] private UIBar hpBar;
+        [SerializeField] private Text hpText;
+        [SerializeField] private Image[] apPips;
+        [Tooltip("Urutan sama dengan BodyPartType: Kepala, Badan, Tangan Kiri, Tangan Kanan, Kaki.")]
+        [SerializeField] private UIBar[] limbBars;
+        [SerializeField] private Text statusText;
+        [SerializeField] private Text previewText;
+
+        [Header("Tombol Aksi")]
+        [SerializeField] private GameObject actionBar;
+        [SerializeField] private Button nextUnitButton;
+        [SerializeField] private Button overwatchButton;
+        [SerializeField] private Text overwatchButtonText;
+        [SerializeField] private Button endTurnButton;
+
+        [Header("Toast")]
+        [SerializeField] private CanvasGroup toastGroup;
+        [SerializeField] private Text toastText;
+        [SerializeField, Min(0.1f)] private float toastDuration = 2f;
+
+        [Header("Mode Bidik")]
+        [SerializeField] private GameObject aimPanel;
+        [SerializeField] private Text aimInfoText;
+        [SerializeField] private Text aimPartText;
+        [SerializeField] private Button fireButton;
+        [SerializeField] private Text fireButtonText;
+        [SerializeField] private Button cancelButton;
+        [SerializeField] private GameObject targetPanel;
+        [SerializeField] private Text targetText;
+
+        [Header("Akhir Pertempuran")]
+        [SerializeField] private GameObject endPanel;
+        [SerializeField] private Text endText;
+        [SerializeField] private Button restartButton;
+
+        [Header("Warna")]
+        [SerializeField] private Color apFullColor = new Color(1f, 0.82f, 0.25f);
+        [SerializeField] private Color apEmptyColor = new Color(1f, 1f, 1f, 0.15f);
+
+        private UnitActionSystem actionSystem;
+        private TurnSystem turnSystem;
+        private FreeAimController freeAim;
+        private OverwatchSystem overwatch;
+        private Unit selectedUnit;
+        private float toastTimer;
+
+        private void Start()
+        {
+            actionSystem = UnitActionSystem.Instance;
+            turnSystem = TurnSystem.Instance;
+            freeAim = FreeAimController.Instance;
+            overwatch = OverwatchSystem.Instance;
+
+            // --- Event gameplay → tampilan
+            if (actionSystem != null)
+            {
+                actionSystem.OnSelectedUnitChanged += HandleSelectedUnitChanged;
+                actionSystem.OnBusyChanged += HandleBusyChanged;
+                actionSystem.OnPathPreviewChanged += HandlePathPreviewChanged;
+                actionSystem.OnActionBlocked += HandleActionBlocked;
+            }
+
+            if (turnSystem != null)
+            {
+                turnSystem.OnPhaseChanged += HandlePhaseChanged;
+                turnSystem.OnTurnChanged += HandleTurnChanged;
+                turnSystem.OnBattleEnded += HandleBattleEnded;
+            }
+
+            if (freeAim != null)
+            {
+                freeAim.OnAimStarted += HandleAimStarted;
+                freeAim.OnAimEnded += HandleAimEnded;
+                freeAim.OnAimTextChanged += RefreshAimTexts;
+            }
+
+            if (overwatch != null)
+            {
+                overwatch.OnOverwatchChanged += HandleOverwatchChanged;
+                overwatch.OnReactionFired += HandleReactionFired;
+            }
+
+            Unit.OnAnyActionPointsChanged += HandleAnyActionPointsChanged;
+            Unit.OnAnyUnitDied += HandleAnyUnitDied;
+            UnitLimbs.OnAnyLimbDamaged += HandleAnyLimbDamaged;
+
+            // --- Tombol → gameplay
+            nextUnitButton.onClick.AddListener(() => actionSystem?.SelectNextUnit());
+            overwatchButton.onClick.AddListener(() => actionSystem?.TryOverwatchSelected());
+            endTurnButton.onClick.AddListener(() => turnSystem?.EndTurn());
+            fireButton.onClick.AddListener(() => freeAim?.Fire());
+            cancelButton.onClick.AddListener(() => freeAim?.Cancel());
+            restartButton.onClick.AddListener(RestartBattle);
+
+            aimPanel.SetActive(false);
+            endPanel.SetActive(false);
+            phaseBanner.SetActive(false);
+            previewText.gameObject.SetActive(false);
+            toastGroup.alpha = 0f;
+
+            HandleTurnChanged(turnSystem != null ? turnSystem.TurnNumber : 1);
+            HandleSelectedUnitChanged(actionSystem != null ? actionSystem.SelectedUnit : null);
+        }
+
+        private void OnDestroy()
+        {
+            if (actionSystem != null)
+            {
+                actionSystem.OnSelectedUnitChanged -= HandleSelectedUnitChanged;
+                actionSystem.OnBusyChanged -= HandleBusyChanged;
+                actionSystem.OnPathPreviewChanged -= HandlePathPreviewChanged;
+                actionSystem.OnActionBlocked -= HandleActionBlocked;
+            }
+
+            if (turnSystem != null)
+            {
+                turnSystem.OnPhaseChanged -= HandlePhaseChanged;
+                turnSystem.OnTurnChanged -= HandleTurnChanged;
+                turnSystem.OnBattleEnded -= HandleBattleEnded;
+            }
+
+            if (freeAim != null)
+            {
+                freeAim.OnAimStarted -= HandleAimStarted;
+                freeAim.OnAimEnded -= HandleAimEnded;
+                freeAim.OnAimTextChanged -= RefreshAimTexts;
+            }
+
+            if (overwatch != null)
+            {
+                overwatch.OnOverwatchChanged -= HandleOverwatchChanged;
+                overwatch.OnReactionFired -= HandleReactionFired;
+            }
+
+            Unit.OnAnyActionPointsChanged -= HandleAnyActionPointsChanged;
+            Unit.OnAnyUnitDied -= HandleAnyUnitDied;
+            UnitLimbs.OnAnyLimbDamaged -= HandleAnyLimbDamaged;
+            SetObservedUnit(null);
+        }
+
+        private void Update()
+        {
+            // Satu-satunya kerja per frame: memudarkan toast, dan hanya saat toast tampil.
+            if (toastTimer <= 0f)
+            {
+                return;
+            }
+
+            toastTimer -= Time.unscaledDeltaTime;
+            toastGroup.alpha = Mathf.Clamp01(toastTimer / 0.4f); // pudar di 0.4 detik terakhir
+        }
+
+        // ------------------------------------------------------------------
+        // Handler event
+        // ------------------------------------------------------------------
+
+        private void HandleSelectedUnitChanged(Unit unit)
+        {
+            SetObservedUnit(unit);
+            RefreshUnitPanel();
+            RefreshActionButtons();
+        }
+
+        /// <summary>Pindah langganan OnDamaged ke unit yang sedang ditampilkan.</summary>
+        private void SetObservedUnit(Unit unit)
+        {
+            if (selectedUnit != null)
+            {
+                selectedUnit.OnDamaged -= HandleSelectedUnitDamaged;
+            }
+
+            selectedUnit = unit;
+            if (selectedUnit != null)
+            {
+                selectedUnit.OnDamaged += HandleSelectedUnitDamaged;
+            }
+        }
+
+        private void HandleSelectedUnitDamaged(Unit unit, int amount) => RefreshUnitPanel();
+
+        private void HandleAnyActionPointsChanged(Unit unit)
+        {
+            if (unit == selectedUnit)
+            {
+                RefreshUnitPanel();
+                RefreshActionButtons();
+            }
+        }
+
+        private void HandleAnyLimbDamaged(UnitLimbs limbs, BodyPartType part, int damage, int remaining)
+        {
+            if (limbs.Unit == selectedUnit)
+            {
+                RefreshUnitPanel();
+            }
+        }
+
+        private void HandleBusyChanged(bool busy) => RefreshActionButtons();
+
+        private void HandlePathPreviewChanged(int apCost)
+        {
+            previewText.gameObject.SetActive(apCost > 0);
+            if (apCost > 0)
+            {
+                previewText.text = $"Gerak: {apCost} AP  -  tap lagi untuk konfirmasi";
+            }
+        }
+
+        private void HandleActionBlocked(string reason) => ShowToast($"Tidak bisa: {reason}");
+
+        private void HandlePhaseChanged(TurnPhase phase)
+        {
+            bool enemyPhase = phase == TurnPhase.Enemy;
+            phaseBanner.SetActive(enemyPhase);
+            phaseText.text = "FASE MUSUH";
+            RefreshActionButtons();
+        }
+
+        private void HandleTurnChanged(int turnNumber)
+        {
+            turnText.text = $"GILIRAN {turnNumber}";
+            ShowToast($"Giliran {turnNumber}: giliran kamu");
+            RefreshUnitPanel();
+            RefreshActionButtons();
+        }
+
+        private void HandleOverwatchChanged(Unit unit)
+        {
+            if (unit == selectedUnit)
+            {
+                RefreshUnitPanel();
+                RefreshActionButtons();
+            }
+        }
+
+        private void HandleReactionFired(Unit watcher, Unit target) =>
+            ShowToast($"OVERWATCH! {watcher.name} menembak {target.name}");
+
+        private void HandleAnyUnitDied(Unit unit) => ShowToast($"{unit.name} tewas");
+
+        private void HandleBattleEnded(bool playerWon)
+        {
+            endPanel.SetActive(true);
+            endText.text = playerWon ? "MENANG!" : "KALAH!";
+            endText.color = playerWon ? new Color(0.45f, 1f, 0.5f) : new Color(1f, 0.4f, 0.35f);
+            phaseBanner.SetActive(false);
+            RefreshActionButtons();
+        }
+
+        // ------------------------------------------------------------------
+        // Mode bidik
+        // ------------------------------------------------------------------
+
+        private void HandleAimStarted(Unit shooter, Unit target)
+        {
+            aimPanel.SetActive(true);
+            unitPanel.SetActive(false);
+            actionBar.SetActive(false);
+            previewText.gameObject.SetActive(false);
+
+            WeaponDefinition weapon = freeAim.CurrentWeapon;
+            fireButtonText.text = weapon != null ? $"TEMBAK\n{weapon.ActionPointCost} AP" : "TEMBAK";
+            RefreshAimTexts();
+        }
+
+        private void HandleAimEnded()
+        {
+            aimPanel.SetActive(false);
+            actionBar.SetActive(true);
+            RefreshUnitPanel();
+            RefreshActionButtons();
+        }
+
+        private void RefreshAimTexts()
+        {
+            if (freeAim == null || !aimPanel.activeSelf)
+            {
+                return;
+            }
+
+            aimInfoText.text = freeAim.InfoText;
+            aimPartText.text = freeAim.IsFiring ? string.Empty : $"{freeAim.PartEstimateText}\nGeser layar untuk membidik";
+            targetText.text = freeAim.TargetLimbText;
+            targetPanel.SetActive(freeAim.TargetLimbText.Length > 0);
+
+            bool canPress = freeAim.IsAiming && !freeAim.IsFiring;
+            fireButton.interactable = canPress;
+            cancelButton.interactable = canPress;
+        }
+
+        // ------------------------------------------------------------------
+        // Panel unit & tombol
+        // ------------------------------------------------------------------
+
+        private void RefreshUnitPanel()
+        {
+            bool show = selectedUnit != null && !selectedUnit.IsDead && (freeAim == null || !freeAim.IsAiming);
+            unitPanel.SetActive(show);
+            if (!show)
+            {
+                return;
+            }
+
+            Unit unit = selectedUnit;
+            string displayName = unit.Definition != null ? unit.Definition.DisplayName : unit.name;
+            unitNameText.text = unit.IsOnOverwatch ? $"{displayName}  ({unit.name})  [SIAGA]" : $"{displayName}  ({unit.name})";
+
+            hpBar.SetFraction((float)unit.HitPoints / Mathf.Max(1, unit.MaxHitPoints));
+            hpText.text = $"{unit.HitPoints}/{unit.MaxHitPoints}";
+
+            for (int i = 0; i < apPips.Length; i++)
+            {
+                apPips[i].gameObject.SetActive(i < unit.MaxActionPoints);
+                apPips[i].color = i < unit.ActionPoints ? apFullColor : apEmptyColor;
+            }
+
+            UnitLimbs limbs = unit.Limbs;
+            for (int i = 0; i < limbBars.Length; i++)
+            {
+                BodyPartType part = (BodyPartType)i;
+                bool hasPart = limbs != null && limbs.HasPart(part);
+                limbBars[i].gameObject.SetActive(hasPart);
+                if (hasPart)
+                {
+                    limbBars[i].SetFraction((float)limbs.GetHitPoints(part) / Mathf.Max(1, limbs.GetMaxHitPoints(part)));
+                }
+            }
+
+            statusText.text = limbs != null && limbs.StatusText.Length > 0 ? $"Luka: {limbs.StatusText}" : string.Empty;
+        }
+
+        private void RefreshActionButtons()
+        {
+            bool playerPhase = turnSystem == null || turnSystem.IsPlayerPhase;
+            bool busy = actionSystem != null && actionSystem.IsBusy;
+            bool canAct = playerPhase && !busy;
+
+            endTurnButton.interactable = canAct;
+            nextUnitButton.interactable = canAct;
+
+            bool canOverwatch = canAct && selectedUnit != null && overwatch != null &&
+                                overwatch.CanEnterOverwatch(selectedUnit, out _);
+            overwatchButton.interactable = canOverwatch;
+            overwatchButtonText.text = selectedUnit != null && selectedUnit.IsOnOverwatch ? "SIAGA" : "OVERWATCH";
+        }
+
+        private void ShowToast(string message)
+        {
+            toastText.text = message;
+            toastGroup.alpha = 1f;
+            toastTimer = toastDuration;
+        }
+
+        private static void RestartBattle()
+        {
+            Scene scene = SceneManager.GetActiveScene();
+            SceneManager.LoadScene(scene.name);
+        }
+    }
+}

@@ -228,3 +228,51 @@ atau **Tools > Turn Based Tactics > Setup Tahap 6 (AI Musuh & Overwatch)**, aman
 | Semua unit pemain mati | Banner KALAH (semua musuh mati = MENANG) |
 
 Tuning di Inspector `EnemyAI`: `Aim Spread Multiplier` (1.5 = AI sedikit kurang akurat dari pemain), bobot cover/LoS.
+
+---
+
+# Tahap 7: UI Mobile (uGUI)
+
+**Package:** `com.unity.ugui` 2.6.0 (Window > Package Manager > + > Install package by name). Teks memakai
+`UnityEngine.UI.Text` + font bawaan `LegacyRuntime.ttf` (tanpa dialog import TMP Essentials).
+
+Setup otomatis: `Scripts/Editor/Stage7SceneSetup.cs` (sekali bila `Scenes/.stage7_done` belum ada, atau
+**Tools > Turn Based Tactics > Setup Tahap 7 (UI Mobile)**, aman diulang). Yang dibuat di scene:
+- `EventSystem` + `StandaloneInputModule` (jalan dengan Input Manager lama, termasuk touch Android)
+- Canvas `BattleHUD`: Screen Space Overlay, `CanvasScaler` Scale With Screen Size 1920x1080 match 0.5, `GraphicRaycaster`, `BattleHud`
+- Child `SafeArea` (`SafeAreaFitter`) → semua panel di dalamnya, aman dari notch/punch-hole
+- HUD IMGUI lama dimatikan (`DebugTurnHud.drawGui` / `FreeAimController.drawDebugGui` = false); shortcut keyboard & cheat tetap aktif
+
+| Elemen | Posisi | Isi |
+|---|---|---|
+| TurnText / PhaseBanner | Atas | "GILIRAN n", banner merah "FASE MUSUH" |
+| Toast | Atas tengah | Aksi ditolak, reaksi overwatch, unit tewas, giliran baru (pudar otomatis, tidak memblokir tap) |
+| UnitPanel | Kiri bawah | Nama, HP bar (warna gradient), 4 pip AP, 5 bar anggota tubuh, status luka |
+| ActionBar | Kanan bawah (zona jempol) | UNIT BERIKUT · OVERWATCH (jadi "SIAGA" saat aktif) · END TURN, 230x150 |
+| AimPanel | Saat membidik | Info senjata + estimasi per bagian, panel HP target, TEMBAK (kanan bawah) / BATAL (kiri bawah) |
+| EndPanel | Layar penuh | MENANG!/KALAH! + MAIN LAGI (reload scene) |
+
+| Script | Fungsi |
+|---|---|
+| `BattleHud` | View murni: subscribe event TurnSystem/UnitActionSystem/Unit/FreeAim/Overwatch, update teks hanya saat event (bukan tiap frame) |
+| `UIBar` | Bar isi via `anchorMax.x` (tanpa Image.fillAmount / sprite khusus), warna dari Gradient |
+| `SafeAreaFitter` | Anchor = `Screen.safeArea`, hitung ulang hanya saat safe area/resolusi berubah |
+| `ScreenInputBlocker` | Tambah `IsOverUI`: `EventSystem.RaycastAll` dengan PointerEventData & list yang dipakai ulang (0 alokasi per tap) |
+| `TacticalInputReader` | Sentuhan yang DIMULAI di atas tombol tidak dipakai untuk tap grid / pan kamera sampai jari diangkat |
+| `UnitActionSystem` | `SelectNextUnit()`; tap di **badan** unit (raycast layer Unit) dihitung sebagai tap di tile unit itu |
+
+## Tes (Editor, 2560x1440)
+| Cek | Hasil |
+|---|---|
+| UNIT BERIKUT | Pindah Assault_B → Assault_A, tap tidak tembus ke grid |
+| Tap tile 2x | "Gerak: 1 AP - tap lagi untuk konfirmasi", pip AP 4 → 3 |
+| Tap badan musuh | Mode bidik: panel info, panel HP target, TEMBAK 2 AP / BATAL |
+| TEMBAK | Peluru keluar, pip AP 3 → 1, tombol OVERWATCH redup (AP kurang) |
+| END TURN | Banner FASE MUSUH, tombol non-aktif, lalu GILIRAN 2 |
+| Unit terluka | HP bar merah 15/120, bar Badan/Tgn Ki kuning/oranye, "Luka: X Kpl" |
+| OVERWATCH | Tombol jadi SIAGA, nama "[SIAGA]", pip AP kosong |
+| Semua unit mati | Toast "... tewas", panel KALAH!, MAIN LAGI me-reload scene |
+
+Catatan Android: satu Canvas statis (tidak ada layout group/ContentSizeFitter yang rebuild tiap frame); Text diberi
+`raycastTarget = false` supaya GraphicRaycaster hanya mengecek tombol/panel; toast memakai `CanvasGroup.alpha`
+(tidak `SetActive`, jadi tidak memicu rebuild canvas penuh). Ukuran tombol ≥ 150 px referensi ≈ 9-10 mm di HP 6".

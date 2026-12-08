@@ -16,6 +16,9 @@ namespace TurnBasedTactics.Debugging
     {
         [SerializeField, Range(0.5f, 3f)] private float uiScale = 1f;
 
+        [Tooltip("Gambar HUD IMGUI. Matikan bila HUD uGUI (BattleHud) sudah dipasang; shortcut keyboard & cheat tetap aktif.")]
+        [SerializeField] private bool drawGui = true;
+
         private GUIStyle labelStyle;
         private GUIStyle buttonStyle;
         private GUIStyle bannerStyle;
@@ -86,6 +89,12 @@ namespace TurnBasedTactics.Debugging
 
         private void OnGUI()
         {
+            if (!drawGui)
+            {
+                ScreenInputBlocker.RemoveBlocker(this);
+                return;
+            }
+
             // Skala berdasarkan tinggi layar supaya ukuran tombol konsisten di HP & monitor.
             float scale = Screen.height / 720f * uiScale;
             if (labelStyle == null)

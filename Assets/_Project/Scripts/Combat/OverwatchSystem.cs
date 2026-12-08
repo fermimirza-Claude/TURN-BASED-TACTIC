@@ -25,6 +25,9 @@ namespace TurnBasedTactics.Combat
         /// <summary>Parameter: unit yang status siaganya berubah.</summary>
         public event Action<Unit> OnOverwatchChanged;
 
+        /// <summary>Parameter: penjaga, target. Dipanggil tepat sebelum tembakan reaksi (untuk UI/efek).</summary>
+        public event Action<Unit, Unit> OnReactionFired;
+
         [Tooltip("Layer yang bisa dikenai peluru (Ground | Obstacle | Unit).")]
         [SerializeField] private LayerMask projectileMask = ~0;
 
@@ -235,6 +238,7 @@ namespace TurnBasedTactics.Combat
                 shooter.transform.rotation = Quaternion.LookRotation(flat);
             }
 
+            OnReactionFired?.Invoke(shooter, target);
             Debug.Log($"[Overwatch] '{shooter.name}' bereaksi menembak '{target.name}' di {target.GridPosition}!");
             yield return BurstFire.Fire(shooter, target, shooter.Weapon, muzzle, direction,
                 BurstFire.GetSpreadAngle(shooter, shooter.Weapon), projectileMask, burstResult);
