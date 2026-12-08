@@ -1,0 +1,70 @@
+# Tahap 1: Cara Pasang & Tes di Scene
+
+Proyek: Unity 6000.6, Built-in Render Pipeline, Active Input Handling = **Input Manager (Old)**.
+Script tidak butuh package tambahan (tanpa TextMeshPro, tanpa Input System package).
+
+## 1. Layer
+**Edit > Project Settings > Tags and Layers**, isi:
+- User Layer 6: `Ground`
+- User Layer 7: `Obstacle`
+
+## 2. Scene baru
+**File > New Scene (Basic Built-in)**, simpan ke `Assets/_Project/Scenes/Battle_Test.unity`.
+
+## 3. Lantai
+1. **GameObject > 3D Object > Plane**, nama `Ground`.
+2. Position `(9, 0, 9)`, Scale `(2, 1, 2)` → menutupi 20×20 unit (grid 10×10 dengan cell 2).
+3. Layer: `Ground`.
+
+## 4. LevelGrid
+1. **Create Empty** → nama `LevelGrid`, Position `(0, 0, 0)` (= tengah tile 0,0).
+2. Add Component **LevelGrid**:
+   - Width `10`, Height `10`, Cell Size `2`
+   - Obstacle Layer Mask: centang `Obstacle`
+   - Show Debug Labels: ✔, Draw Gizmos: ✔
+3. Garis grid cyan langsung terlihat di Scene view (Gizmos), bahkan sebelum Play.
+
+## 5. GridSystemVisual
+1. Buat Material: klik kanan `Assets/_Project/Art/Materials` > Create > Material, nama `M_GridTile`,
+   Shader = **Sprites/Default**.
+2. **Create Empty** → `GridSystemVisual`, Position `(0, 0, 0)`.
+3. Add Component **GridSystemVisual** (MeshFilter & MeshRenderer ikut otomatis), Tile Material = `M_GridTile`.
+
+## 6. Input & Kamera
+1. **Create Empty** → `InputReader`, Add Component **TacticalInputReader**.
+2. **Create Empty** → `CameraRig`, Position `(9, 0, 9)` (tengah grid), Add Component **CameraController**.
+3. Drag **Main Camera** ke dalam `CameraRig` (jadi child). Reset Transform-nya tidak perlu, script yang mengatur.
+4. Di CameraController, drag Main Camera ke slot **Camera Transform**.
+5. (Disarankan) Main Camera > Clipping Planes Far = `200`.
+
+## 7. Obstacle & Unit dummy
+1. 3D Object > Cube, Position `(6, 1, 6)`, Scale `(2, 2, 2)`, Layer **Obstacle**. Buat 2–3 cube lagi di posisi kelipatan 2.
+2. 3D Object > Capsule, Position `(2, 1, 4)`, nama `TestUnit`, Add Component **DebugGridOccupant**.
+
+## 8. GridTester
+**Create Empty** → `GridTester`, Add Component **GridTester**, drag `CameraRig` ke slot Camera Controller.
+
+## 9. Play & cek
+| Cek | Hasil yang diharapkan |
+|---|---|
+| Label | Setiap tile menampilkan `(x, z)` |
+| Obstacle | Tile di bawah cube merah + label `OBSTACLE` |
+| Unit | Tile Capsule kuning + label `TestUnit` |
+| Hover | Kursor di atas tile → tile biru |
+| Klik | Tile hijau, Console: `[GridTester] Tile (x, z) ...` |
+| Shift + klik | Toggle obstacle di tile itu |
+| Geser Capsule (Scene view, saat Play) | Kuning pindah ke tile baru |
+| Drag kiri/tengah, WASD | Kamera geser; tidak bisa keluar jauh dari grid |
+| Drag kanan, Q/E | Kamera berputar |
+| Scroll, R/F | Zoom; sudut kamera makin landai saat dekat |
+
+## 10. Tes di Android
+- **Unity Remote 5**: Edit > Project Settings > Editor > Device = Any Android Device, sambungkan HP via USB.
+- Atau **File > Build Profiles > Android > Build And Run**.
+- Cek: 1 jari drag = geser, tap = pilih tile, 2 jari putar = rotasi, pinch = zoom.
+  Jika arah putar terasa terbalik, centang **Invert Twist** di CameraController.
+
+## Catatan performa
+- Grid visual = 1 mesh / 1 draw call; warna di-update hanya saat tile berubah.
+- Label debug (`TextMesh`) = 1 GameObject per tile. Matikan **Show Debug Labels** untuk build.
+- Picking tile memakai `Plane.Raycast` (tanpa Physics) selama map datar.

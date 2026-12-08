@@ -55,4 +55,4 @@ Assets/
 | Pilih tile | Tap | Klik kiri |
 | Toggle obstacle (tes) | - | Shift + klik |
 
-Panduan pasang Scene lengkap ada di deskripsi PR Tahap 1.
+Panduan pasang Scene: [Docs/Tahap1-Setup.md](Docs/Tahap1-Setup.md).
