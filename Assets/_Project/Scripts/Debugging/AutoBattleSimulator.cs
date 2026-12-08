@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Text;
+using TurnBasedTactics.Abilities;
 using TurnBasedTactics.AI;
 using TurnBasedTactics.Core;
 using TurnBasedTactics.Data;
@@ -33,7 +34,7 @@ namespace TurnBasedTactics.Debugging
         [SerializeField] private AIDifficultyDefinition playerProfile;
 
         [Tooltip("Batas giliran; lewat dari ini dihitung SERI (mis. kedua pihak saling Overwatch terus).")]
-        [SerializeField, Min(1)] private int maxTurns = 15;
+        [SerializeField, Min(1)] private int maxTurns = 20;
 
         [Tooltip("Percepatan waktu selama simulasi.")]
         [SerializeField, Range(1f, 20f)] private float timeScale = 6f;
@@ -47,7 +48,9 @@ namespace TurnBasedTactics.Debugging
         private static int totalTurns;
         private static int totalPlayerSurvivors;
         private static int totalEnemySurvivors;
-        private static readonly StringBuilder report = new StringBuilder(1024);
+        private static int errorCount;
+        private static string firstError = string.Empty;
+        private static readonly StringBuilder report = new StringBuilder(2048);
 
         private EnemyAI playerAI;
         private int lastPlayedTurn = -1;
@@ -67,7 +70,14 @@ namespace TurnBasedTactics.Debugging
                     active = true;
                     battlesRequested = requested;
                     battlesDone = wins = losses = draws = totalTurns = totalPlayerSurvivors = totalEnemySurvivors = 0;
+                    errorCount = 0;
+                    firstError = string.Empty;
                     report.Clear();
+                    AbilityStats.Reset();
+
+                    // Hitung error/exception selama simulasi: "semua skill bekerja tanpa bug" = 0 error.
+                    Application.logMessageReceived -= HandleLog;
+                    Application.logMessageReceived += HandleLog;
                 }
             }
 #endif
@@ -100,7 +110,7 @@ namespace TurnBasedTactics.Debugging
             TurnSystem.Instance.OnPhaseChanged += HandlePhaseChanged;
             TurnSystem.Instance.OnBattleEnded += HandleBattleEnded;
 
-            if (TurnSystem.Instance.IsPlayerPhase)
+            if (TurnSystem.Instance.Phase == TurnPhase.Player && !TurnSystem.Instance.BattleEnded)
             {
                 StartCoroutine(PlayPlayerTurn());
             }
@@ -123,9 +133,27 @@ namespace TurnBasedTactics.Debugging
             }
         }
 
+        private static void HandleLog(string condition, string stackTrace, LogType type)
+        {
+            if (type == LogType.Error || type == LogType.Exception || type == LogType.Assert)
+            {
+                errorCount++;
+                if (firstError.Length == 0)
+                {
+                    firstError = condition + "\n" + stackTrace;
+                }
+            }
+        }
+
         private IEnumerator PlayPlayerTurn()
         {
             TurnSystem turns = TurnSystem.Instance;
+            // Tunggu squad acak selesai dibuat & efek awal fase (burn, turret, dsb.) selesai diproses.
+            while (!SquadSpawner.IsReady || turns.IsResolvingPhaseStart)
+            {
+                yield return null;
+            }
+
             if (turns.TurnNumber == lastPlayedTurn)
             {
                 yield break; // jaga-jaga event ganda
@@ -172,12 +200,13 @@ namespace TurnBasedTactics.Debugging
             var units = Unit.AllUnits;
             for (int i = 0; i < units.Count; i++)
             {
-                if (units[i].IsDead)
+                // Hitung prajurit saja (bukan turret/decoy), menurut faksi ASLI (korban Mind Control tetap faksinya).
+                if (!units[i].IsSoldier)
                 {
                     continue;
                 }
 
-                if (units[i].IsEnemy)
+                if (units[i].IsOriginallyEnemy)
                 {
                     enemyAlive++;
                 }
@@ -196,7 +225,7 @@ namespace TurnBasedTactics.Debugging
             else if (playerWon.Value) wins++;
             else losses++;
 
-            string line = $"#{battlesDone}: {result} di giliran {turnsPlayed}, pemain hidup {playerAlive} (HP {playerHp}), musuh hidup {enemyAlive}";
+            string line = $"#{battlesDone}: {result} di giliran {turnsPlayed}, pemain hidup {playerAlive} (HP {playerHp}), musuh hidup {enemyAlive}  [{SquadSpawner.LastComposition}]";
             report.AppendLine(line);
             Debug.Log($"[Sim] {line}");
             StartCoroutine(NextBattle());
@@ -210,8 +239,9 @@ namespace TurnBasedTactics.Debugging
             {
                 float n = Mathf.Max(1, battlesDone);
                 Debug.Log($"[Sim] SELESAI {battlesDone} pertempuran: MENANG {wins} ({wins / n:P0}), KALAH {losses} ({losses / n:P0}), " +
-                          $"SERI {draws}. Rata-rata {totalTurns / n:0.0} giliran, pemain hidup {totalPlayerSurvivors / n:0.00}/2, " +
-                          $"musuh hidup {totalEnemySurvivors / n:0.00}/2.\n{report}");
+                          $"SERI {draws}. Rata-rata {totalTurns / n:0.0} giliran, pemain hidup {totalPlayerSurvivors / n:0.00}, " +
+                          $"musuh hidup {totalEnemySurvivors / n:0.00}. ERROR {errorCount}.\n{report}\n{AbilityStats.BuildReport()}" +
+                          (errorCount > 0 ? $"\nError pertama: {firstError}" : string.Empty));
                 Stop();
                 yield break;
             }
@@ -223,6 +253,7 @@ namespace TurnBasedTactics.Debugging
         {
             active = false;
             Time.timeScale = 1f;
+            Application.logMessageReceived -= HandleLog;
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.isPlaying = false;
 #endif

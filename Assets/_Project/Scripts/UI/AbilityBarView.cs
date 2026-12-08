@@ -1,0 +1,430 @@
+using System.Collections.Generic;
+using TurnBasedTactics.Abilities;
+using TurnBasedTactics.Actions;
+using TurnBasedTactics.Combat;
+using TurnBasedTactics.Core;
+using TurnBasedTactics.Units;
+using UnityEngine;
+using UnityEngine.UI;
+
+namespace TurnBasedTactics.UI
+{
+    /// <summary>
+    /// Bar tombol skill dinamis di zona jempol kanan, tepat di atas bar item.
+    ///
+    /// - Dibangun saat runtime (tidak bergantung pada urutan setup Canvas) di bawah "SafeArea" canvas HUD.
+    /// - Tombol di-POOL: dibuat sekali (maxButtons), lalu hanya diisi ulang saat unit/AP/cooldown berubah.
+    /// - Bila skill lebih banyak dari lebar bar, bar jadi ScrollRect horizontal (geser jempol).
+    /// - Panel passive kecil di bawah tombol menunjukkan nama passive kelas.
+    /// - Mode sasaran skill: bar & HUD utama disembunyikan, muncul teks preview + PAKAI (kanan) / BATAL (kiri),
+    ///   posisi sama dengan mode item/bidik supaya memori otot jempol konsisten.
+    ///
+    /// Semua refresh dipicu event (pilih unit, AP berubah, status berubah, fase) — tidak ada kerja di Update
+    /// kecuali Update kosong tidak ada sama sekali.
+    /// Trade-off Android: ScrollRect + Mask menambah 1 draw call stencil; dipilih daripada grid multi-baris
+    /// karena tinggi layar landscape terbatas dan zona jempol kanan sudah berisi 2 baris tombol.
+    /// </summary>
+    public class AbilityBarView : MonoBehaviour
+    {
+        [SerializeField] private BattleHud hud;
+
+        [Header("Layout (unit referensi 1920x1080)")]
+        [SerializeField] private Vector2 barOffset = new Vector2(-24f, 326f);
+        [SerializeField] private Vector2 barSize = new Vector2(724f, 118f);
+        [SerializeField] private Vector2 buttonSize = new Vector2(176f, 104f);
+        [SerializeField, Min(0f)] private float buttonGap = 12f;
+        [SerializeField, Range(2, 10)] private int maxButtons = 6;
+
+        [Header("Warna")]
+        [SerializeField] private Color disabledTint = new Color(0.35f, 0.35f, 0.38f, 1f);
+        [SerializeField] private Color panelColor = new Color(0.08f, 0.1f, 0.14f, 0.82f);
+        [SerializeField] private Color confirmColor = new Color(0.55f, 0.3f, 0.85f, 1f);
+        [SerializeField] private Color cancelColor = new Color(0.32f, 0.34f, 0.38f, 1f);
+
+        private struct SkillButton
+        {
+            public GameObject root;
+            public Button button;
+            public Image image;
+            public Text label;
+        }
+
+        private readonly List<SkillButton> buttons = new List<SkillButton>(8);
+        private readonly List<ActiveAbilitySlot> shownSlots = new List<ActiveAbilitySlot>(8);
+
+        private Font font;
+        private RectTransform barRoot;
+        private RectTransform content;
+        private ScrollRect scroll;
+        private Text passiveText;
+
+        private GameObject targetPanel;
+        private Text targetText;
+        private Button confirmButton;
+        private Text confirmText;
+        private Button cancelButton;
+
+        private UnitActionSystem actionSystem;
+        private AbilityActionSystem abilityActions;
+        private FreeAimController freeAim;
+        private TurnSystem turnSystem;
+        private Unit selected;
+
+        private void Start()
+        {
+            actionSystem = UnitActionSystem.Instance;
+            abilityActions = AbilityActionSystem.Instance;
+            freeAim = FreeAimController.Instance;
+            turnSystem = TurnSystem.Instance;
+            if (hud == null)
+            {
+                hud = GetComponent<BattleHud>();
+            }
+
+            font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
+            Transform parent = transform.Find("SafeArea");
+            BuildBar(parent != null ? parent : transform);
+            BuildTargetPanel(parent != null ? parent : transform);
+
+            if (actionSystem != null)
+            {
+                actionSystem.OnSelectedUnitChanged += HandleSelected;
+                actionSystem.OnBusyChanged += HandleBusy;
+                selected = actionSystem.SelectedUnit;
+            }
+
+            if (abilityActions != null)
+            {
+                abilityActions.OnTargetingStarted += HandleTargetingStarted;
+                abilityActions.OnTargetingEnded += HandleTargetingEnded;
+                abilityActions.OnPreviewChanged += HandlePreviewChanged;
+            }
+
+            if (freeAim != null)
+            {
+                freeAim.OnAimStarted += HandleAimStarted;
+                freeAim.OnAimEnded += Refresh;
+            }
+
+            if (turnSystem != null)
+            {
+                turnSystem.OnPhaseChanged += HandlePhase;
+                turnSystem.OnPhaseStartResolved += HandlePhase;
+                turnSystem.OnBattleEnded += HandleBattleEnded;
+            }
+
+            Unit.OnAnyActionPointsChanged += HandleUnitEvent;
+            Unit.OnAnyFactionChanged += HandleUnitEvent;
+            UnitAbilities.OnAnyStatusChanged += HandleUnitEvent;
+            UnitAbilities.OnAnyAbilityExecuting += HandleExecuting;
+            Refresh();
+        }
+
+        private void OnDestroy()
+        {
+            if (actionSystem != null)
+            {
+                actionSystem.OnSelectedUnitChanged -= HandleSelected;
+                actionSystem.OnBusyChanged -= HandleBusy;
+            }
+
+            if (abilityActions != null)
+            {
+                abilityActions.OnTargetingStarted -= HandleTargetingStarted;
+                abilityActions.OnTargetingEnded -= HandleTargetingEnded;
+                abilityActions.OnPreviewChanged -= HandlePreviewChanged;
+            }
+
+            if (freeAim != null)
+            {
+                freeAim.OnAimStarted -= HandleAimStarted;
+                freeAim.OnAimEnded -= Refresh;
+            }
+
+            if (turnSystem != null)
+            {
+                turnSystem.OnPhaseChanged -= HandlePhase;
+                turnSystem.OnPhaseStartResolved -= HandlePhase;
+                turnSystem.OnBattleEnded -= HandleBattleEnded;
+            }
+
+            Unit.OnAnyActionPointsChanged -= HandleUnitEvent;
+            Unit.OnAnyFactionChanged -= HandleUnitEvent;
+            UnitAbilities.OnAnyStatusChanged -= HandleUnitEvent;
+            UnitAbilities.OnAnyAbilityExecuting -= HandleExecuting;
+        }
+
+        // ------------------------------------------------------------------
+        // Event
+        // ------------------------------------------------------------------
+
+        private void HandleSelected(Unit unit)
+        {
+            selected = unit;
+            Refresh();
+        }
+
+        private void HandleBusy(bool busy) => Refresh();
+        private void HandlePhase(TurnPhase phase) => Refresh();
+        private void HandleBattleEnded(bool playerWon) => Refresh();
+        private void HandleExecuting(bool executing) => Refresh();
+        private void HandleAimStarted(Unit shooter, Unit target) => barRoot.gameObject.SetActive(false);
+
+        private void HandleUnitEvent(Unit unit)
+        {
+            if (unit == selected)
+            {
+                Refresh();
+            }
+        }
+
+        private void HandleTargetingStarted(Unit user, ActiveAbilitySlot slot)
+        {
+            barRoot.gameObject.SetActive(false);
+            targetPanel.SetActive(true);
+            if (hud != null)
+            {
+                hud.SetMainBarsVisible(false);
+            }
+
+            confirmText.text = $"PAKAI\n{user.Abilities.GetCost(slot)} AP";
+            confirmButton.interactable = false;
+            cancelButton.interactable = true;
+        }
+
+        private void HandleTargetingEnded()
+        {
+            targetPanel.SetActive(false);
+            if (hud != null)
+            {
+                hud.SetMainBarsVisible(true);
+            }
+
+            Refresh();
+        }
+
+        private void HandlePreviewChanged(string text, bool valid)
+        {
+            targetText.text = text;
+            confirmButton.interactable = valid && !abilityActions.IsUsing;
+            cancelButton.interactable = !abilityActions.IsUsing;
+        }
+
+        // ------------------------------------------------------------------
+        // Isi tombol
+        // ------------------------------------------------------------------
+
+        private void Refresh()
+        {
+            if (barRoot == null)
+            {
+                return;
+            }
+
+            bool targeting = abilityActions != null && abilityActions.IsTargeting;
+            bool visible = !targeting && selected != null && selected.IsSoldier && !selected.IsEnemy &&
+                           selected.Abilities != null && selected.Abilities.Actives.Count > 0 &&
+                           turnSystem != null && turnSystem.IsPlayerPhase &&
+                           (freeAim == null || !freeAim.IsAiming);
+            barRoot.gameObject.SetActive(visible);
+            if (!visible)
+            {
+                return;
+            }
+
+            UnitAbilities abilities = selected.Abilities;
+            bool canAct = actionSystem != null && !actionSystem.IsBusy && !selected.IsMoving;
+            shownSlots.Clear();
+            for (int i = 0; i < abilities.Actives.Count && shownSlots.Count < maxButtons; i++)
+            {
+                shownSlots.Add(abilities.Actives[i]);
+            }
+
+            float x = 0f;
+            for (int i = 0; i < buttons.Count; i++)
+            {
+                SkillButton b = buttons[i];
+                if (i >= shownSlots.Count)
+                {
+                    b.root.SetActive(false);
+                    continue;
+                }
+
+                ActiveAbilitySlot slot = shownSlots[i];
+                ActiveAbilityDefinition def = slot.Definition;
+                bool usable = canAct && abilities.CanUse(slot, out _);
+                b.root.SetActive(true);
+                b.image.color = usable ? def.Color : disabledTint;
+                b.button.interactable = usable;
+
+                // Baris 1: label pendek; baris 2: biaya AP atau sisa cooldown.
+                string second = slot.Cooldown > 0 ? $"CD {slot.Cooldown}" : $"{abilities.GetCost(slot)} AP";
+                b.label.text = $"{def.ButtonLabel}\n{second}";
+                ((RectTransform)b.root.transform).anchoredPosition = new Vector2(x, 0f);
+                x += buttonSize.x + buttonGap;
+            }
+
+            // Konten melebar sesuai jumlah tombol; rata kanan bila muat, bisa digeser bila tidak.
+            float contentWidth = Mathf.Max(0f, x - buttonGap);
+            content.sizeDelta = new Vector2(contentWidth, buttonSize.y);
+            bool overflow = contentWidth > barSize.x;
+            scroll.horizontal = overflow;
+            content.anchoredPosition = overflow ? content.anchoredPosition : new Vector2(barSize.x - contentWidth, 0f);
+
+            passiveText.text = BuildPassiveLine(abilities);
+        }
+
+        private static string BuildPassiveLine(UnitAbilities abilities)
+        {
+            if (abilities.Passives.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            // Dipanggil hanya saat refresh event-driven; string kecil, alokasi diterima.
+            string line = abilities.UnitClass != null ? abilities.UnitClass.DisplayName + " • Pasif: " : "Pasif: ";
+            for (int i = 0; i < abilities.Passives.Count; i++)
+            {
+                line += (i > 0 ? ", " : string.Empty) + abilities.Passives[i].DisplayName;
+            }
+
+            return line;
+        }
+
+        private void OnSkillPressed(int index)
+        {
+            if (abilityActions == null || index >= shownSlots.Count)
+            {
+                return;
+            }
+
+            abilityActions.BeginTargeting(shownSlots[index]);
+        }
+
+        // ------------------------------------------------------------------
+        // Pembangunan UI (sekali)
+        // ------------------------------------------------------------------
+
+        private void BuildBar(Transform parent)
+        {
+            barRoot = NewRect("AbilityBar", parent, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f), barOffset, barSize);
+
+            // Viewport dengan RectMask2D (lebih murah dari Mask berbasis stencil di GPU mobile).
+            RectTransform viewport = NewRect("Viewport", barRoot, Vector2.zero, Vector2.one, new Vector2(0f, 0f), Vector2.zero, Vector2.zero);
+            viewport.gameObject.AddComponent<RectMask2D>();
+            Image hit = viewport.gameObject.AddComponent<Image>();
+            hit.color = new Color(0f, 0f, 0f, 0.001f); // area geser ikut memblokir tap ke grid
+
+            content = NewRect("Content", viewport, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(0f, 0f), Vector2.zero,
+                new Vector2(barSize.x, buttonSize.y));
+
+            scroll = barRoot.gameObject.AddComponent<ScrollRect>();
+            scroll.viewport = viewport;
+            scroll.content = content;
+            scroll.vertical = false;
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.inertia = true;
+
+            for (int i = 0; i < maxButtons; i++)
+            {
+                int index = i;
+                RectTransform rect = NewRect($"SkillButton{i}", content, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero, buttonSize);
+                Image image = rect.gameObject.AddComponent<Image>();
+                Button button = rect.gameObject.AddComponent<Button>();
+                button.targetGraphic = image;
+                button.onClick.AddListener(() => OnSkillPressed(index));
+                Text label = NewText("Label", rect, 26, TextAnchor.MiddleCenter);
+                Stretch(label.rectTransform, 6f);
+                buttons.Add(new SkillButton { root = rect.gameObject, button = button, image = image, label = label });
+                rect.gameObject.SetActive(false);
+            }
+
+            passiveText = NewText("PassiveText", barRoot, 22, TextAnchor.LowerRight);
+            RectTransform passiveRect = passiveText.rectTransform;
+            passiveRect.anchorMin = new Vector2(0f, 1f);
+            passiveRect.anchorMax = new Vector2(1f, 1f);
+            passiveRect.pivot = new Vector2(1f, 0f);
+            passiveRect.anchoredPosition = new Vector2(0f, 4f);
+            passiveRect.sizeDelta = new Vector2(0f, 30f);
+            passiveText.color = new Color(0.8f, 0.85f, 1f);
+            passiveText.raycastTarget = false;
+            passiveText.gameObject.AddComponent<Outline>().effectColor = new Color(0f, 0f, 0f, 0.8f);
+        }
+
+        private void BuildTargetPanel(Transform parent)
+        {
+            RectTransform panel = NewRect("AbilityTargetPanel", parent, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            targetPanel = panel.gameObject;
+
+            RectTransform textBack = NewRect("TextBack", panel, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+                new Vector2(0f, -110f), new Vector2(1500f, 100f));
+            Image back = textBack.gameObject.AddComponent<Image>();
+            back.color = panelColor;
+            back.raycastTarget = false;
+            targetText = NewText("TargetText", textBack, 32, TextAnchor.MiddleCenter);
+            Stretch(targetText.rectTransform, 10f);
+
+            confirmButton = NewButton("AbilityConfirm", panel, new Vector2(1f, 0f), new Vector2(-24f, 24f), new Vector2(320f, 190f), confirmColor,
+                "PAKAI", 42, out confirmText);
+            confirmButton.onClick.AddListener(() => abilityActions?.ConfirmPreview());
+            cancelButton = NewButton("AbilityCancel", panel, Vector2.zero, new Vector2(24f, 24f), new Vector2(260f, 150f), cancelColor,
+                "BATAL", 38, out _);
+            cancelButton.onClick.AddListener(() => abilityActions?.Cancel());
+            targetPanel.SetActive(false);
+        }
+
+        private Button NewButton(string name, Transform parent, Vector2 corner, Vector2 position, Vector2 size, Color color, string text, int fontSize,
+            out Text label)
+        {
+            RectTransform rect = NewRect(name, parent, corner, corner, corner, position, size);
+            Image image = rect.gameObject.AddComponent<Image>();
+            image.color = color;
+            Button button = rect.gameObject.AddComponent<Button>();
+            button.targetGraphic = image;
+            label = NewText("Label", rect, fontSize, TextAnchor.MiddleCenter);
+            label.text = text;
+            Stretch(label.rectTransform, 6f);
+            return button;
+        }
+
+        private Text NewText(string name, Transform parent, int fontSize, TextAnchor anchor)
+        {
+            RectTransform rect = NewRect(name, parent, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            Text text = rect.gameObject.AddComponent<Text>();
+            text.font = font;
+            text.fontSize = fontSize;
+            text.alignment = anchor;
+            text.color = Color.white;
+            text.raycastTarget = false;
+            text.horizontalOverflow = HorizontalWrapMode.Wrap;
+            text.verticalOverflow = VerticalWrapMode.Truncate;
+            text.resizeTextForBestFit = true;
+            text.resizeTextMinSize = 14;
+            text.resizeTextMaxSize = fontSize;
+            return text;
+        }
+
+        private static void Stretch(RectTransform rect, float padding)
+        {
+            rect.anchorMin = Vector2.zero;
+            rect.anchorMax = Vector2.one;
+            rect.offsetMin = new Vector2(padding, padding);
+            rect.offsetMax = new Vector2(-padding, -padding);
+        }
+
+        private static RectTransform NewRect(string name, Transform parent, Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot, Vector2 position, Vector2 size)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform));
+            go.layer = 5;
+            RectTransform rect = (RectTransform)go.transform;
+            rect.SetParent(parent, false);
+            rect.anchorMin = anchorMin;
+            rect.anchorMax = anchorMax;
+            rect.pivot = pivot;
+            rect.anchoredPosition = position;
+            rect.sizeDelta = size;
+            return rect;
+        }
+    }
+}

@@ -168,8 +168,8 @@ namespace TurnBasedTactics.Abilities
             return 0f;
         }
 
-        /// <summary>Bantu AI: kumpulkan semua tile valid dalam jangkauan (dipakai skill area/pasang).</summary>
-        protected void CollectValidTiles(Unit user, List<GridPosition> results)
+        /// <summary>Kumpulkan semua tile valid (overlay pemain & AI) dalam jangkauan (dipakai skill area/pasang).</summary>
+        public void CollectValidTiles(Unit user, List<GridPosition> results)
         {
             results.Clear();
             LevelGrid grid = LevelGrid.Instance;

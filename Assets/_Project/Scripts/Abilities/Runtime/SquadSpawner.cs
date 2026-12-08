@@ -1,0 +1,181 @@
+using System.Collections.Generic;
+using System.Text;
+using TurnBasedTactics.Data;
+using TurnBasedTactics.Grid;
+using TurnBasedTactics.Units;
+using UnityEngine;
+
+namespace TurnBasedTactics.Abilities
+{
+    /// <summary>
+    /// Membuat squad acak saat pertempuran dimulai:
+    ///   - Pemain: 'playerSquadSize' kelas BERBEDA dari pool 10 kelas, di baris z 0..2.
+    ///   - Musuh : 'enemyBaseCount' unit dasar (Crabman) + 'enemyClassCount' kelas acak (berbeda), di baris z 7..9.
+    /// Tile dipilih acak dari tile walkable di baris tersebut; tile yang sudah dipakai dicatat sendiri karena
+    /// unit baru mendaftar ke LevelGrid di Start (frame yang sama, tapi setelah spawner selesai).
+    ///
+    /// Squad dipilih ulang setiap scene dimuat (Play / MAIN LAGI / simulasi), jadi tiap pertempuran berbeda.
+    /// LastComposition dipakai AutoBattleSimulator untuk laporan per pertempuran.
+    /// </summary>
+    [DefaultExecutionOrder(-50)]
+    public class SquadSpawner : MonoBehaviour
+    {
+        /// <summary>true setelah semua unit dibuat (simulator & AI menunggu ini).</summary>
+        public static bool IsReady { get; private set; }
+
+        /// <summary>Ringkasan komposisi squad terakhir, mis. "P: Vanguard, Bastion | E: Crabman x2, Psionic".</summary>
+        public static string LastComposition { get; private set; } = string.Empty;
+
+        [Tooltip("Pool kelas (UnitDefinition per kelas, 10 buah).")]
+        [SerializeField] private UnitDefinition[] classPool = new UnitDefinition[0];
+
+        [Tooltip("Unit musuh dasar (Crabman).")]
+        [SerializeField] private UnitDefinition enemyBaseUnit;
+
+        [SerializeField, Range(1, 6)] private int playerSquadSize = 4;
+        [SerializeField, Range(0, 6)] private int enemyBaseCount = 2;
+        [SerializeField, Range(0, 6)] private int enemyClassCount = 2;
+
+        [Tooltip("Baris z (inklusif) untuk penempatan pemain dan musuh.")]
+        [SerializeField] private Vector2Int playerRows = new Vector2Int(0, 2);
+        [SerializeField] private Vector2Int enemyRows = new Vector2Int(7, 9);
+
+        [Tooltip("0 = acak tiap pertempuran; selain 0 = seed tetap (untuk reproduksi bug).")]
+        [SerializeField] private int fixedSeed;
+
+        private readonly List<GridPosition> usedTiles = new List<GridPosition>(16);
+        private readonly List<GridPosition> candidates = new List<GridPosition>(64);
+        private readonly List<int> indices = new List<int>(16);
+        private System.Random random;
+
+        private void Awake()
+        {
+            IsReady = false;
+        }
+
+        private void Start()
+        {
+            LevelGrid grid = LevelGrid.Instance;
+            if (grid == null || classPool == null || classPool.Length == 0)
+            {
+                Debug.LogError("[Squad] LevelGrid / pool kelas kosong; squad tidak dibuat.", this);
+                IsReady = true;
+                return;
+            }
+
+            random = new System.Random(fixedSeed != 0 ? fixedSeed : System.Environment.TickCount);
+            usedTiles.Clear();
+            StringBuilder composition = new StringBuilder(128);
+
+            // --- Pemain
+            composition.Append("P: ");
+            PickDistinct(playerSquadSize, -1);
+            for (int i = 0; i < indices.Count; i++)
+            {
+                UnitDefinition definition = classPool[indices[i]];
+                Spawn(definition, false, playerRows, $"{ShortName(definition)}_P{i + 1}");
+                composition.Append(i > 0 ? ", " : string.Empty).Append(ShortName(definition));
+            }
+
+            // --- Musuh
+            composition.Append(" | E: ");
+            int enemyNumber = 0;
+            if (enemyBaseUnit != null)
+            {
+                for (int i = 0; i < enemyBaseCount; i++)
+                {
+                    Spawn(enemyBaseUnit, true, enemyRows, $"{enemyBaseUnit.DisplayName}_E{++enemyNumber}");
+                }
+
+                composition.Append(enemyBaseUnit.DisplayName).Append(" x").Append(enemyBaseCount);
+            }
+
+            PickDistinct(enemyClassCount, -1);
+            for (int i = 0; i < indices.Count; i++)
+            {
+                UnitDefinition definition = classPool[indices[i]];
+                Spawn(definition, true, enemyRows, $"{ShortName(definition)}_E{++enemyNumber}");
+                composition.Append(", ").Append(ShortName(definition));
+            }
+
+            LastComposition = composition.ToString();
+            Debug.Log($"[Squad] {LastComposition}");
+            IsReady = true;
+        }
+
+        private void OnDestroy()
+        {
+            IsReady = false;
+        }
+
+        /// <summary>Isi 'indices' dengan 'count' indeks pool berbeda (Fisher-Yates parsial).</summary>
+        private void PickDistinct(int count, int exclude)
+        {
+            indices.Clear();
+            for (int i = 0; i < classPool.Length; i++)
+            {
+                if (i != exclude && classPool[i] != null)
+                {
+                    indices.Add(i);
+                }
+            }
+
+            count = Mathf.Min(count, indices.Count);
+            for (int i = 0; i < count; i++)
+            {
+                int j = random.Next(i, indices.Count);
+                int swap = indices[i];
+                indices[i] = indices[j];
+                indices[j] = swap;
+            }
+
+            indices.RemoveRange(count, indices.Count - count);
+        }
+
+        private void Spawn(UnitDefinition definition, bool enemy, Vector2Int rows, string unitName)
+        {
+            if (!TryPickTile(rows, out GridPosition tile))
+            {
+                Debug.LogWarning($"[Squad] Tidak ada tile kosong untuk {unitName}.", this);
+                return;
+            }
+
+            usedTiles.Add(tile);
+            Unit unit = UnitFactory.CreateSoldier(definition, enemy, tile, unitName, transform);
+
+            // Hadap ke arah lawan supaya kamera & LoS awal masuk akal.
+            unit.transform.rotation = Quaternion.LookRotation(enemy ? Vector3.back : Vector3.forward);
+        }
+
+        private bool TryPickTile(Vector2Int rows, out GridPosition tile)
+        {
+            LevelGrid grid = LevelGrid.Instance;
+            candidates.Clear();
+            for (int z = rows.x; z <= rows.y; z++)
+            {
+                for (int x = 0; x < grid.Width; x++)
+                {
+                    GridPosition candidate = new GridPosition(x, z);
+                    if (grid.IsValidGridPosition(candidate) && grid.IsWalkable(candidate) && !usedTiles.Contains(candidate))
+                    {
+                        candidates.Add(candidate);
+                    }
+                }
+            }
+
+            if (candidates.Count == 0)
+            {
+                tile = default;
+                return false;
+            }
+
+            tile = candidates[random.Next(candidates.Count)];
+            return true;
+        }
+
+        private static string ShortName(UnitDefinition definition)
+        {
+            return definition.UnitClass != null ? definition.UnitClass.DisplayName : definition.DisplayName;
+        }
+    }
+}
