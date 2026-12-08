@@ -276,3 +276,38 @@ Setup otomatis: `Scripts/Editor/Stage7SceneSetup.cs` (sekali bila `Scenes/.stage
 Catatan Android: satu Canvas statis (tidak ada layout group/ContentSizeFitter yang rebuild tiap frame); Text diberi
 `raycastTarget = false` supaya GraphicRaycaster hanya mengecek tombol/panel; toast memakai `CanvasGroup.alpha`
 (tidak `SetActive`, jadi tidak memicu rebuild canvas penuh). Ukuran tombol ≥ 150 px referensi ≈ 9-10 mm di HP 6".
+
+---
+
+# Tahap 8: Balancing Musuh
+
+## Kenapa pemain selalu kalah (sebelum)
+- Musuh memakai Assault Rifle yang sama (3x30) dan membidik **tepat** di tengah badan; spread x1.5 saja masih ~59% kena per peluru di 14 m.
+- Kedua musuh menembak target yang sama (fokus tembak): 2 burst ≈ 106 damage vs HP 120.
+- Pemain mulai di tempat terbuka, musuh di belakang cover; Overwatch musuh seakurat bidikan pemain.
+
+## Perubahan
+| Asset / Script | Nilai |
+|---|---|
+| `AIDifficultyDefinition` (SO baru) `AID_Normal` | Spread x1.5, **aim error 0.45 m** (titik bidik digeser acak), Overwatch musuh spread x1.75, penalti fokus tembak 50% |
+| `WD_CrabmanGun` (senjata musuh baru) | 3 peluru x **20** dmg, spread 3°, 2 AP (Assault Rifle pemain tetap 3x30, 2.5°) |
+| `EnemyAI` | Pakai profil kesulitan, sebar target, faksi bisa diganti (`controlsEnemies`) untuk simulasi; berhenti menembak bila pertempuran sudah selesai |
+| `OverwatchSystem` | Reaksi musuh memakai `enemyDifficulty` (aim error + spread x1.75) |
+| Scene | Assault_A mulai di (1,2) di belakang Half Cover (1,3); Assault_B di (3,2) di belakang Obstacle (3,3) |
+
+Menu: **Tools > Turn Based Tactics > Terapkan Balancing Tahap 8** (aman diulang). Semua angka bisa diubah di Inspector asset
+`ScriptableObjects/AI/AID_Normal` dan `ScriptableObjects/Weapons/WD_CrabmanGun`; buat `AID_Mudah`/`AID_Sulit` untuk tingkat kesulitan lain.
+
+## Simulator balancing (`AutoBattleSimulator`)
+**Tools > Turn Based Tactics > Simulasi Balancing (20 pertempuran)**: Play mode otomatis, sisi pemain dikendalikan AI yang sama
+dengan profil `AID_PlayerSim` (spread asli, aim error 0.2 m, fokus tembak), Time.timeScale 6, scene di-reload tiap pertempuran,
+ringkasan di Console (`[Sim] SELESAI ...`). Semua sistem asli (proyektil, cover, limb, Overwatch). Di Play biasa komponen ini mati sendiri.
+
+| | Menang | Kalah | Rata-rata giliran | Unit pemain hidup | Musuh hidup |
+|---|---|---|---|---|---|
+| Sebelum | 2/20 (10%) | 18/20 (90%) | 3.4 | 0.15 / 2 | 1.00 / 2 |
+| Sesudah | 13/20 (65%) | 7/20 (35%) | 4.7 | 1.15 / 2 | 0.35 / 2 |
+
+Target "Normal" ±65-75% untuk pemain AI sederhana; pemain manusia (bisa memilih posisi & bagian tubuh) seharusnya lebih tinggi.
+Akurasi AI via aim error dipilih daripada menurunkan HP/damage saja: trade-off murah di Android (1x `Random.insideUnitCircle` per
+tembakan, 0 alokasi) dan tetap balistik nyata, jadi cover tetap bermakna.

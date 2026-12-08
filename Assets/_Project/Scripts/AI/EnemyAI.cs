@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using TurnBasedTactics.CameraSystem;
 using TurnBasedTactics.Combat;
 using TurnBasedTactics.Core;
+using TurnBasedTactics.Data;
 using TurnBasedTactics.Grid;
 using TurnBasedTactics.Pathfinding;
 using TurnBasedTactics.Units;
@@ -17,7 +18,11 @@ namespace TurnBasedTactics.AI
     ///   2. Beri skor tiap tile: bisa melihat target (LoS) + cover terhadap pemain + jarak ideal - biaya AP
     ///      - jumlah pemain yang bisa menembaknya tanpa cover (terekspos).
     ///   3. Jalan ke tile terbaik (Overwatch pemain bisa memotong di tengah jalan).
-    ///   4. Tembak target yang paling terlihat; bila tidak ada target terlihat, masuk Overwatch.
+    ///   4. Tembak target yang paling terlihat (target yang sudah ditembak rekan di fase ini diberi penalti
+    ///      sesuai AIDifficultyDefinition); bila tidak ada target terlihat, masuk Overwatch.
+    ///
+    /// Faksi yang dikendalikan bisa diganti (controlsEnemies = false) supaya AutoBattleSimulator bisa memakai
+    /// otak yang sama untuk sisi pemain saat mengukur win rate balancing.
     ///
     /// Trade-off Android: penilaian tile memanggil LoS (6 Linecast) per tile per pemain. Dengan ~60 tile x 2 pemain
     /// = ~720 Linecast per musuh, cukup murah untuk sekali per giliran, tapi tetap dicicil:
@@ -31,8 +36,18 @@ namespace TurnBasedTactics.AI
         [SerializeField] private LayerMask projectileMask = ~0;
 
         [Header("Kesulitan")]
-        [Tooltip("Pengali spread tembakan AI (1 = seakurat pemain). >1 = AI lebih sering meleset (mode mudah).")]
+        [Tooltip("Profil akurasi & pemilihan target (ScriptableObject). Kosong = pakai Fallback Spread Multiplier.")]
+        [SerializeField] private AIDifficultyDefinition difficulty;
+
+        [Tooltip("Dipakai hanya bila Difficulty kosong.")]
         [SerializeField, Min(0.5f)] private float aimSpreadMultiplier = 1.5f;
+
+        [Header("Faksi")]
+        [Tooltip("true = mengendalikan musuh (normal). false = mengendalikan unit pemain (simulasi balancing).")]
+        [SerializeField] private bool controlsEnemies = true;
+
+        [Tooltip("Daftarkan diri ke TurnSystem sebagai penjalan fase musuh.")]
+        [SerializeField] private bool registerAsEnemyPhaseRunner = true;
 
         [Header("Tempo")]
         [Tooltip("Jeda 'berpikir' sebelum tiap musuh beraksi (detik).")]
@@ -54,7 +69,8 @@ namespace TurnBasedTactics.AI
         [SerializeField] private float apCostPenalty = 3f;
 
         private readonly List<Unit> actingEnemies = new List<Unit>(8);
-        private readonly List<Unit> playerUnits = new List<Unit>(8);
+        private readonly List<Unit> playerUnits = new List<Unit>(8); // = unit lawan dari faksi yang dikendalikan
+        private readonly List<Unit> targetedThisPhase = new List<Unit>(8);
         private readonly List<GridPosition> candidates = new List<GridPosition>(128);
         private readonly List<int> candidateCosts = new List<int>(128);
         private readonly List<GridPosition> path = new List<GridPosition>(32);
@@ -63,9 +79,33 @@ namespace TurnBasedTactics.AI
         private GridPathfinder pathfinder;
         private bool moveFinished;
 
+        public AIDifficultyDefinition Difficulty => difficulty;
+        public CameraController CameraController => cameraController;
+        public LayerMask ProjectileMask => projectileMask;
+
+        /// <summary>
+        /// Konfigurasi saat runtime, dipanggil TEPAT setelah AddComponent (sebelum Start).
+        /// Dipakai AutoBattleSimulator untuk membuat "AI pemain" dari template EnemyAI di scene.
+        /// </summary>
+        public void Configure(bool controlEnemies, bool registerAsRunner, AIDifficultyDefinition aiDifficulty,
+            CameraController camera, LayerMask mask, float delay)
+        {
+            controlsEnemies = controlEnemies;
+            registerAsEnemyPhaseRunner = registerAsRunner;
+            difficulty = aiDifficulty;
+            cameraController = camera;
+            projectileMask = mask;
+            thinkDelay = delay;
+        }
+
         private void Start()
         {
             pathfinder = new GridPathfinder(LevelGrid.Instance);
+            if (!registerAsEnemyPhaseRunner)
+            {
+                return;
+            }
+
             if (TurnSystem.Instance != null)
             {
                 TurnSystem.Instance.RegisterEnemyPhaseRunner(this);
@@ -84,10 +124,11 @@ namespace TurnBasedTactics.AI
         {
             // Salin daftar dulu: AllUnits bisa berubah saat ada unit mati di tengah fase.
             actingEnemies.Clear();
+            targetedThisPhase.Clear();
             var units = Unit.AllUnits;
             for (int i = 0; i < units.Count; i++)
             {
-                if (units[i].IsEnemy && !units[i].IsDead)
+                if (units[i].IsEnemy == controlsEnemies && !units[i].IsDead)
                 {
                     actingEnemies.Add(units[i]);
                 }
@@ -180,9 +221,9 @@ namespace TurnBasedTactics.AI
                 }
             }
 
-            if (enemy.IsDead)
+            if (enemy.IsDead || (TurnSystem.Instance != null && TurnSystem.Instance.BattleEnded))
             {
-                yield break; // tumbang kena Overwatch di jalan
+                yield break; // tumbang kena Overwatch di jalan, atau pertempuran sudah selesai
             }
 
             // --- 4. Tembak atau siaga.
@@ -190,6 +231,7 @@ namespace TurnBasedTactics.AI
             Unit target = canUseWeapon ? PickTarget(enemy) : null;
             if (target != null && enemy.TrySpendActionPoints(enemy.Weapon.ActionPointCost))
             {
+                targetedThisPhase.Add(target);
                 yield return new WaitForSeconds(thinkDelay * 0.5f);
                 yield return Shoot(enemy, target);
             }
@@ -281,7 +323,10 @@ namespace TurnBasedTactics.AI
             return score;
         }
 
-        /// <summary>Target = pemain dengan fraksi tubuh terlihat terbesar; seri → yang lebih dekat.</summary>
+        /// <summary>
+        /// Target = pemain dengan nilai terbesar: fraksi tubuh terlihat x (1 - focusFirePenalty bila sudah
+        /// ditembak rekan di fase ini). Seri → yang lebih dekat.
+        /// </summary>
         private Unit PickTarget(Unit enemy)
         {
             LineOfSightSystem lineOfSight = LineOfSightSystem.Instance;
@@ -310,6 +355,11 @@ namespace TurnBasedTactics.AI
                     continue;
                 }
 
+                if (difficulty != null && targetedThisPhase.Contains(player))
+                {
+                    visibility *= 1f - difficulty.FocusFirePenalty; // sebar tembakan antar target
+                }
+
                 if (visibility > bestVisibility + 0.01f ||
                     (Mathf.Abs(visibility - bestVisibility) <= 0.01f && distanceSqr < bestDistanceSqr))
                 {
@@ -324,9 +374,15 @@ namespace TurnBasedTactics.AI
 
         private IEnumerator Shoot(Unit enemy, Unit target)
         {
-            // Bidik tengah badan target. AI tidak "curang": memakai spread & proyektil yang sama dengan pemain.
+            // Bidik tengah badan target (+ aim error dari profil kesulitan). AI tidak "curang": memakai spread &
+            // proyektil yang sama dengan pemain.
             Vector3 eye = LineOfSightSystem.Instance.GetEyePosition(enemy.GridPosition);
             Vector3 aimPoint = target.transform.position + Vector3.up * 0.2f;
+            if (difficulty != null)
+            {
+                aimPoint = difficulty.ApplyAimError(aimPoint, eye);
+            }
+
             Vector3 direction = (aimPoint - eye).normalized;
             Vector3 muzzle = BurstFire.GetMuzzlePosition(eye, direction);
             direction = (aimPoint - muzzle).normalized;
@@ -338,18 +394,21 @@ namespace TurnBasedTactics.AI
             }
 
             yield return BurstFire.Fire(enemy, target, enemy.Weapon, muzzle, direction,
-                Mathf.Min(BurstFire.GetSpreadAngle(enemy, enemy.Weapon) * aimSpreadMultiplier, BurstFire.MaxSpreadAngle),
+                Mathf.Min(BurstFire.GetSpreadAngle(enemy, enemy.Weapon) * SpreadMultiplier, BurstFire.MaxSpreadAngle),
                 projectileMask, burstResult);
             Debug.Log($"[AI] '{enemy.name}' menembak '{target.name}': {burstResult.OnTarget} dari {burstResult.Fired} peluru kena.");
         }
 
+        private float SpreadMultiplier => difficulty != null ? difficulty.AimSpreadMultiplier : aimSpreadMultiplier;
+
+        /// <summary>Kumpulkan unit LAWAN dari faksi yang dikendalikan (nama lama: "players").</summary>
         private void CollectPlayers()
         {
             playerUnits.Clear();
             var units = Unit.AllUnits;
             for (int i = 0; i < units.Count; i++)
             {
-                if (!units[i].IsEnemy && !units[i].IsDead)
+                if (units[i].IsEnemy != controlsEnemies && !units[i].IsDead)
                 {
                     playerUnits.Add(units[i]);
                 }

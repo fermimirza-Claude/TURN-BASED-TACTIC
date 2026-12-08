@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using TurnBasedTactics.Core;
+using TurnBasedTactics.Data;
 using TurnBasedTactics.Grid;
 using TurnBasedTactics.Units;
 using UnityEngine;
@@ -33,6 +34,9 @@ namespace TurnBasedTactics.Combat
 
         [Tooltip("Jangkauan siaga dalam tile (radius).")]
         [SerializeField, Min(1f)] private float rangeInTiles = 8f;
+
+        [Tooltip("Profil akurasi untuk reaksi Overwatch MUSUH (spread & aim error). Kosong = seakurat pemain.")]
+        [SerializeField] private AIDifficultyDefinition enemyDifficulty;
 
         [Tooltip("Jeda sebelum tembakan reaksi (detik), supaya pemain sempat melihat apa yang terjadi.")]
         [SerializeField, Min(0f)] private float reactionDelay = 0.25f;
@@ -227,6 +231,14 @@ namespace TurnBasedTactics.Combat
                 ? LineOfSightSystem.Instance.GetEyePosition(shooter.GridPosition)
                 : shooter.transform.position + Vector3.up;
             Vector3 aimPoint = target.transform.position + Vector3.up * 0.2f;
+            float spread = BurstFire.GetSpreadAngle(shooter, shooter.Weapon);
+            if (shooter.IsEnemy && enemyDifficulty != null)
+            {
+                // Reaksi musuh: tembakan cepat, kurang akurat (lihat AIDifficultyDefinition).
+                aimPoint = enemyDifficulty.ApplyAimError(aimPoint, eye);
+                spread = Mathf.Min(spread * enemyDifficulty.OverwatchSpreadMultiplier, BurstFire.MaxSpreadAngle);
+            }
+
             Vector3 direction = (aimPoint - eye).normalized;
             Vector3 muzzle = BurstFire.GetMuzzlePosition(eye, direction);
             direction = (aimPoint - muzzle).normalized;
@@ -241,7 +253,7 @@ namespace TurnBasedTactics.Combat
             OnReactionFired?.Invoke(shooter, target);
             Debug.Log($"[Overwatch] '{shooter.name}' bereaksi menembak '{target.name}' di {target.GridPosition}!");
             yield return BurstFire.Fire(shooter, target, shooter.Weapon, muzzle, direction,
-                BurstFire.GetSpreadAngle(shooter, shooter.Weapon), projectileMask, burstResult);
+                spread, projectileMask, burstResult);
             Debug.Log($"[Overwatch] {burstResult.OnTarget} dari {burstResult.Fired} peluru kena '{target.name}'.");
         }
 
