@@ -61,6 +61,7 @@ namespace TurnBasedTactics.Units
 
         private int actionPoints;
         private int hitPoints;
+        private int startingHitPoints = -1; // >0 = HP awal dari roster kampanye (luka terbawa antar misi)
         private UnitLimbs limbs;
         private UnitInventory inventory;
         private UnitAbilities abilities;
@@ -225,6 +226,15 @@ namespace TurnBasedTactics.Units
             isEnemy = enemy;
         }
 
+        /// <summary>
+        /// HP awal saat Start (prajurit kampanye yang masih terluka). Panggil sebelum Start berjalan,
+        /// mis. langsung setelah UnitFactory membuat unit.
+        /// </summary>
+        public void SetStartingHitPoints(int value)
+        {
+            startingHitPoints = value;
+        }
+
         /// <summary>Mind Control: balik faksi sementara (true) atau kembalikan (false).</summary>
         public void SetFactionFlipped(bool flipped)
         {
@@ -254,7 +264,7 @@ namespace TurnBasedTactics.Units
             }
 
             actionPoints = MaxActionPoints;
-            hitPoints = MaxHitPoints;
+            hitPoints = startingHitPoints > 0 ? Mathf.Min(startingHitPoints, MaxHitPoints) : MaxHitPoints;
 
             LevelGrid levelGrid = LevelGrid.Instance;
             gridPosition = levelGrid.GetGridPosition(transform.position);

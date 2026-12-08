@@ -1,0 +1,64 @@
+using System.Collections.Generic;
+using TurnBasedTactics.Data;
+using UnityEngine;
+
+namespace TurnBasedTactics.Strategy
+{
+    /// <summary>
+    /// Peta "unitKey" (string di save JSON) → UnitDefinition (asset). Key = nama asset (mis. "UD_Sniper").
+    /// Save tidak boleh menyimpan referensi asset langsung, jadi semua prajurit roster memakai key ini.
+    /// Lookup memakai Dictionary yang dibangun sekali (lazy), bukan pencarian linear tiap panggilan.
+    /// </summary>
+    [CreateAssetMenu(fileName = "UnitRegistry", menuName = "Turn Based Tactics/Strategy/Unit Registry")]
+    public class UnitRegistry : ScriptableObject
+    {
+        [Tooltip("Kelas yang bisa direkrut pemain (10 kelas Tahap 10).")]
+        [SerializeField] private UnitDefinition[] recruitableClasses = new UnitDefinition[0];
+
+        [Tooltip("Unit alien dasar (Crabman).")]
+        [SerializeField] private UnitDefinition alienBaseUnit;
+
+        [Tooltip("Item yang dikurangi dari unit kelas di pihak musuh (knob balancing Tahap 10).")]
+        [SerializeField] private ItemDefinition enemyClassRemovedItem;
+
+        private Dictionary<string, UnitDefinition> lookup;
+
+        public IReadOnlyList<UnitDefinition> RecruitableClasses => recruitableClasses;
+        public UnitDefinition AlienBaseUnit => alienBaseUnit;
+        public ItemDefinition EnemyClassRemovedItem => enemyClassRemovedItem;
+
+        public static string KeyOf(UnitDefinition definition) => definition != null ? definition.name : string.Empty;
+
+        public UnitDefinition Resolve(string key)
+        {
+            if (string.IsNullOrEmpty(key))
+            {
+                return null;
+            }
+
+            if (lookup == null)
+            {
+                lookup = new Dictionary<string, UnitDefinition>(recruitableClasses.Length + 1);
+                for (int i = 0; i < recruitableClasses.Length; i++)
+                {
+                    if (recruitableClasses[i] != null)
+                    {
+                        lookup[KeyOf(recruitableClasses[i])] = recruitableClasses[i];
+                    }
+                }
+
+                if (alienBaseUnit != null)
+                {
+                    lookup[KeyOf(alienBaseUnit)] = alienBaseUnit;
+                }
+            }
+
+            return lookup.TryGetValue(key, out UnitDefinition definition) ? definition : null;
+        }
+
+        private void OnValidate()
+        {
+            lookup = null;
+        }
+    }
+}

@@ -376,10 +376,56 @@ namespace TurnBasedTactics.UI
 
         private void HandleAnyUnitDied(Unit unit) => ShowToast($"{unit.name} tewas");
 
+        private string endDetail = string.Empty;
+
+        /// <summary>
+        /// Ganti fungsi tombol akhir pertempuran (default: MAIN LAGI = reload scene).
+        /// MissionBridge memakainya untuk "KE PETA" saat misi Geoscape.
+        /// </summary>
+        public void ConfigureEndButton(string label, UnityEngine.Events.UnityAction action)
+        {
+            restartButton.onClick.RemoveAllListeners();
+            restartButton.onClick.AddListener(action ?? RestartBattle);
+            Text labelText = restartButton.GetComponentInChildren<Text>(true);
+            if (labelText != null && !string.IsNullOrEmpty(label))
+            {
+                labelText.text = label;
+            }
+        }
+
+        /// <summary>Teks tambahan di bawah MENANG/KALAH (mis. ringkasan misi). Aman dipanggil sebelum/sesudah event akhir.</summary>
+        public void SetEndDetail(string detail)
+        {
+            endDetail = detail ?? string.Empty;
+            if (!string.IsNullOrEmpty(endDetail))
+            {
+                // Ringkasan misi beberapa baris: perbesar area teks ke atas tombol (sekali, bukan per frame).
+                RectTransform rect = endText.rectTransform;
+                rect.sizeDelta = new Vector2(1400f, 560f);
+                rect.anchoredPosition = new Vector2(0f, 250f);
+                endText.verticalOverflow = VerticalWrapMode.Overflow;
+                endText.supportRichText = true;
+            }
+
+            if (endPanel.activeSelf)
+            {
+                endText.text = BuildEndText(TurnSystem.Instance == null || lastBattleWon);
+            }
+        }
+
+        private bool lastBattleWon;
+
+        private string BuildEndText(bool playerWon)
+        {
+            string title = playerWon ? "MENANG!" : "KALAH!";
+            return string.IsNullOrEmpty(endDetail) ? title : $"{title}\n<size=30>{endDetail}</size>";
+        }
+
         private void HandleBattleEnded(bool playerWon)
         {
+            lastBattleWon = playerWon;
             endPanel.SetActive(true);
-            endText.text = playerWon ? "MENANG!" : "KALAH!";
+            endText.text = BuildEndText(playerWon);
             endText.color = playerWon ? new Color(0.45f, 1f, 0.5f) : new Color(1f, 0.4f, 0.35f);
             phaseBanner.SetActive(false);
             RefreshActionButtons();

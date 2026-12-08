@@ -357,6 +357,26 @@ namespace TurnBasedTactics.Units
             unit.ApplyResolvedDamage(info);
         }
 
+        /// <summary>
+        /// HP awal tiap bagian tubuh dari roster kampanye (index = BodyPartType). Nilai &lt; 0 = penuh.
+        /// Debuff dihitung ulang di Start (RecalculateModifiers), jadi cukup dipanggil setelah Awake.
+        /// </summary>
+        public void SetStartingPartHitPoints(int[] values)
+        {
+            if (values == null)
+            {
+                return;
+            }
+
+            for (int i = 0; i < BodyPartTypes.Count && i < values.Length; i++)
+            {
+                if (hasPart[i] && values[i] >= 0)
+                {
+                    hitPoints[i] = Mathf.Min(values[i], maxHitPoints[i]);
+                }
+            }
+        }
+
         /// <summary>Pulihkan semua bagian yang hancur ke sebagian HP-nya (Field Repair). Mengembalikan jumlah bagian yang pulih.</summary>
         public int RestoreDisabledParts(float fraction)
         {

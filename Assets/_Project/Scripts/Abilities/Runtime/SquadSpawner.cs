@@ -18,9 +18,22 @@ namespace TurnBasedTactics.Abilities
     /// Squad dipilih ulang setiap scene dimuat (Play / MAIN LAGI / simulasi), jadi tiap pertempuran berbeda.
     /// LastComposition dipakai AutoBattleSimulator untuk laporan per pertempuran.
     /// </summary>
+    /// <summary>
+    /// Sumber squad dari luar (mis. MissionBridge: squad roster Geoscape). Bila terpasang dan TrySpawn
+    /// mengembalikan true, squad acak tidak dibuat. Interface ini menjaga SquadSpawner tidak bergantung
+    /// pada lapisan strategi (Dependency Inversion).
+    /// </summary>
+    public interface ISquadProvider
+    {
+        bool TrySpawn(SquadSpawner spawner, StringBuilder composition);
+    }
+
     [DefaultExecutionOrder(-50)]
     public class SquadSpawner : MonoBehaviour
     {
+        /// <summary>Diisi MissionBridge (Awake) saat misi Geoscape aktif; null = squad acak.</summary>
+        public static ISquadProvider Provider { get; set; }
+
         /// <summary>true setelah semua unit dibuat (simulator & AI menunggu ini).</summary>
         public static bool IsReady { get; private set; }
 
@@ -70,6 +83,16 @@ namespace TurnBasedTactics.Abilities
             random = new System.Random(fixedSeed != 0 ? fixedSeed : System.Environment.TickCount);
             usedTiles.Clear();
             StringBuilder composition = new StringBuilder(128);
+
+            if (Provider != null && Provider.TrySpawn(this, composition))
+            {
+                LastComposition = composition.ToString();
+                Debug.Log($"[Squad] (misi) {LastComposition}");
+                IsReady = true;
+                return;
+            }
+
+            composition.Clear();
 
             // --- Pemain
             composition.Append("P: ");
@@ -139,6 +162,32 @@ namespace TurnBasedTactics.Abilities
             }
 
             indices.RemoveRange(count, indices.Count - count);
+        }
+
+        /// <summary>
+        /// Spawn satu unit di baris pemain/musuh (dipakai ISquadProvider). Unit kelas di pihak musuh
+        /// kehilangan 'enemyClassRemovedItem' seperti squad acak, supaya balancing Tahap 10 tetap berlaku.
+        /// Unit sudah Awake (komponen siap) tapi BELUM Start → HP awal masih bisa diatur.
+        /// </summary>
+        public Unit SpawnUnit(UnitDefinition definition, bool enemy, string unitName)
+        {
+            if (definition == null)
+            {
+                return null;
+            }
+
+            if (random == null)
+            {
+                random = new System.Random(fixedSeed != 0 ? fixedSeed : System.Environment.TickCount);
+            }
+
+            Unit unit = Spawn(definition, enemy, enemy ? enemyRows : playerRows, unitName);
+            if (unit != null && enemy && definition.UnitClass != null && enemyClassRemovedItem != null)
+            {
+                unit.Inventory.TryConsume(enemyClassRemovedItem);
+            }
+
+            return unit;
         }
 
         private Unit Spawn(UnitDefinition definition, bool enemy, Vector2Int rows, string unitName)

@@ -1,0 +1,411 @@
+using System.Collections.Generic;
+using System.Text;
+using System.Collections;
+using TurnBasedTactics.AI;
+using TurnBasedTactics.Abilities;
+using TurnBasedTactics.Combat;
+using TurnBasedTactics.Core;
+using TurnBasedTactics.Data;
+using TurnBasedTactics.Debugging;
+using TurnBasedTactics.UI;
+using TurnBasedTactics.Units;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+
+namespace TurnBasedTactics.Strategy
+{
+    /// <summary>
+    /// Sisi scene Battle dari transisi Geoscape ↔ Battle.
+    ///
+    /// Saat scene dimuat dan kampanye punya misi pending:
+    ///   1. Daftarkan diri sebagai SquadSpawner.Provider → squad = prajurit roster (HP & limb tersimpan),
+    ///      musuh = Crabman + kelas acak sesuai jumlah dari MissionRequest (sudah memperhitungkan evolusi).
+    ///   2. Catat kill per prajurit (penyerang terakhir sebelum musuh mati).
+    ///   3. Saat pertempuran berakhir: bangun MissionResult, simpan JSON, tombol akhir jadi "KE PETA".
+    /// Tanpa misi pending (Play langsung / simulasi balancing), komponen ini diam dan squad acak Tahap 10 dipakai.
+    /// </summary>
+    [DefaultExecutionOrder(-60)]
+    public class MissionBridge : MonoBehaviour
+    {
+        [SerializeField] private GeoscapeConfig config;
+        [SerializeField] private string geoscapeSceneName = "Geoscape";
+        [SerializeField] private BattleHud hud;
+
+        [Header("Uji (Editor / Development Build)")]
+        [Tooltip("F9 = auto-pilot: sisi pemain dimainkan AI (profil ini) supaya alur misi → hasil → peta bisa dites cepat.")]
+        [SerializeField] private AIDifficultyDefinition autoPilotProfile;
+        [SerializeField] private EnemyAI enemyAITemplate;
+        [SerializeField, Range(1f, 10f)] private float autoPilotTimeScale = 4f;
+
+        private readonly Dictionary<Unit, int> soldierByUnit = new Dictionary<Unit, int>(8);
+        private readonly Dictionary<Unit, Unit> lastAttacker = new Dictionary<Unit, Unit>(16);
+        private readonly Dictionary<int, int> killsBySoldier = new Dictionary<int, int>(8);
+        private readonly Dictionary<int, int[]> limbsAtDeath = new Dictionary<int, int[]>(8);
+
+        private MissionRequest request;
+        private GameSessionData session;
+        private bool active;
+        private bool resultWritten;
+        private Provider provider;
+        private EnemyAI autoPilot;
+        private int autoPilotTurn = -1;
+
+        public bool IsMissionActive => active;
+
+        private void Awake()
+        {
+            if (AutoBattleSimulator.IsRunning || config == null)
+            {
+                return;
+            }
+
+            if (!GameSession.HasSession)
+            {
+                GameSession.TryLoad();
+            }
+
+            session = GameSession.Current;
+            if (session == null || !session.hasPendingMission || session.pendingMission == null)
+            {
+                return;
+            }
+
+            request = session.pendingMission;
+            active = true;
+            provider = new Provider(this);
+            SquadSpawner.Provider = provider;
+        }
+
+        private void OnEnable()
+        {
+            Unit.OnAnyUnitDamaged += HandleAnyUnitDamaged;
+            Unit.OnAnyUnitDied += HandleAnyUnitDied;
+        }
+
+        private void OnDisable()
+        {
+            Unit.OnAnyUnitDamaged -= HandleAnyUnitDamaged;
+            Unit.OnAnyUnitDied -= HandleAnyUnitDied;
+        }
+
+        private void Start()
+        {
+            if (!active)
+            {
+                return;
+            }
+
+            if (TurnSystem.Instance != null)
+            {
+                TurnSystem.Instance.OnBattleEnded += HandleBattleEnded;
+            }
+
+            if (hud != null)
+            {
+                hud.ShowToast($"{MissionResolver.GetMissionName(request.missionType)} — {request.nodeName}");
+            }
+        }
+
+#if UNITY_EDITOR || DEBUG
+        // Alat uji: membaca keyboard langsung (bukan lewat TacticalInputReader) karena hanya ada di Editor/dev build.
+        private void Update()
+        {
+            if (active && autoPilot == null && Input.GetKeyDown(KeyCode.F9))
+            {
+                StartAutoPilot();
+            }
+        }
+#endif
+
+        /// <summary>Aktifkan AI untuk sisi pemain (uji alur misi). Sama dengan AI pemain di AutoBattleSimulator.</summary>
+        public void StartAutoPilot()
+        {
+            if (autoPilot != null || TurnSystem.Instance == null || TurnSystem.Instance.BattleEnded)
+            {
+                return;
+            }
+
+            autoPilot = gameObject.AddComponent<EnemyAI>();
+            LayerMask mask = enemyAITemplate != null ? enemyAITemplate.ProjectileMask : (LayerMask)((1 << 6) | (1 << 7) | (1 << 8));
+            autoPilot.Configure(false, false, autoPilotProfile, null, mask, 0.1f);
+            Time.timeScale = autoPilotTimeScale;
+            TurnSystem.Instance.OnPhaseChanged += HandleAutoPilotPhase;
+            Debug.Log("[Mission] Auto-pilot AKTIF (F9).");
+            if (TurnSystem.Instance.Phase == TurnPhase.Player)
+            {
+                StartCoroutine(PlayAutoPilotTurn());
+            }
+        }
+
+        private void HandleAutoPilotPhase(TurnPhase phase)
+        {
+            if (phase == TurnPhase.Player)
+            {
+                StartCoroutine(PlayAutoPilotTurn());
+            }
+        }
+
+        private IEnumerator PlayAutoPilotTurn()
+        {
+            TurnSystem turns = TurnSystem.Instance;
+            while (turns.IsResolvingPhaseStart)
+            {
+                yield return null;
+            }
+
+            if (turns.BattleEnded || turns.TurnNumber == autoPilotTurn)
+            {
+                yield break;
+            }
+
+            autoPilotTurn = turns.TurnNumber;
+            yield return null;
+            yield return autoPilot.RunPhase();
+            if (!turns.BattleEnded)
+            {
+                turns.EndTurn();
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (autoPilot != null)
+            {
+                Time.timeScale = 1f;
+                if (TurnSystem.Instance != null)
+                {
+                    TurnSystem.Instance.OnPhaseChanged -= HandleAutoPilotPhase;
+                }
+            }
+
+            if (SquadSpawner.Provider == provider)
+            {
+                SquadSpawner.Provider = null;
+            }
+
+            if (TurnSystem.Instance != null)
+            {
+                TurnSystem.Instance.OnBattleEnded -= HandleBattleEnded;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Spawn squad dari roster
+        // ------------------------------------------------------------------
+
+        private bool SpawnMissionSquad(SquadSpawner spawner, StringBuilder composition)
+        {
+            UnitRegistry registry = config.unitRegistry;
+            if (registry == null)
+            {
+                Debug.LogError("[Mission] GeoscapeConfig.unitRegistry kosong; memakai squad acak.", this);
+                return false;
+            }
+
+            System.Random random = new System.Random(request.seed);
+            composition.Append("P: ");
+            int spawned = 0;
+            for (int i = 0; i < request.soldierIds.Count; i++)
+            {
+                SoldierRecord soldier = session.FindSoldier(request.soldierIds[i]);
+                UnitDefinition definition = soldier != null ? registry.Resolve(soldier.unitKey) : null;
+                if (definition == null)
+                {
+                    continue;
+                }
+
+                Unit unit = spawner.SpawnUnit(definition, false, $"{soldier.displayName}_P{spawned + 1}");
+                if (unit == null)
+                {
+                    continue;
+                }
+
+                // Unit sudah Awake tapi belum Start: HP & limb tersimpan dipasang sekarang,
+                // Start() lalu memakainya (bukan MaxHitPoints).
+                if (soldier.hitPoints > 0)
+                {
+                    unit.SetStartingHitPoints(soldier.hitPoints);
+                }
+
+                if (unit.Limbs != null && soldier.limbHitPoints != null)
+                {
+                    unit.Limbs.SetStartingPartHitPoints(soldier.limbHitPoints);
+                }
+
+                soldierByUnit[unit] = soldier.id;
+                killsBySoldier[soldier.id] = 0;
+                composition.Append(spawned > 0 ? ", " : string.Empty).Append(soldier.displayName).Append('(').Append(unit.ClassName).Append(')');
+                spawned++;
+            }
+
+            if (spawned == 0)
+            {
+                Debug.LogError("[Mission] Tidak ada prajurit valid di squad; memakai squad acak.", this);
+                return false;
+            }
+
+            // --- Musuh: Crabman dasar + kelas acak berbeda.
+            composition.Append(" | E: ");
+            int enemyNumber = 0;
+            if (registry.AlienBaseUnit != null)
+            {
+                for (int i = 0; i < request.enemyBaseCount; i++)
+                {
+                    spawner.SpawnUnit(registry.AlienBaseUnit, true, $"{registry.AlienBaseUnit.DisplayName}_E{++enemyNumber}");
+                }
+
+                composition.Append(registry.AlienBaseUnit.DisplayName).Append(" x").Append(request.enemyBaseCount);
+            }
+
+            IReadOnlyList<UnitDefinition> pool = registry.RecruitableClasses;
+            List<int> order = new List<int>(pool.Count);
+            for (int i = 0; i < pool.Count; i++)
+            {
+                order.Add(i);
+            }
+
+            for (int i = 0; i < request.enemyClassCount && order.Count > 0; i++)
+            {
+                int pick = random.Next(order.Count);
+                UnitDefinition definition = pool[order[pick]];
+                order.RemoveAt(pick);
+                spawner.SpawnUnit(definition, true, $"{definition.DisplayName}_E{++enemyNumber}");
+                composition.Append(", ").Append(definition.UnitClass != null ? definition.UnitClass.DisplayName : definition.DisplayName);
+            }
+
+            composition.Append(" | Evo ").Append(request.enemyEvolutionLevel);
+            return true;
+        }
+
+        // ------------------------------------------------------------------
+        // Pelacakan kill
+        // ------------------------------------------------------------------
+
+        private void HandleAnyUnitDamaged(Unit unit, DamageInfo info)
+        {
+            if (active && info.Attacker != null)
+            {
+                lastAttacker[unit] = info.Attacker;
+            }
+        }
+
+        private void HandleAnyUnitDied(Unit unit)
+        {
+            if (!active)
+            {
+                return;
+            }
+
+            // Prajurit pemain: simpan kondisi limb saat tumbang (objeknya di-Destroy setelah ini).
+            if (soldierByUnit.TryGetValue(unit, out int soldierId) && unit.Limbs != null)
+            {
+                limbsAtDeath[soldierId] = ReadLimbs(unit);
+            }
+
+            if (unit.IsOriginallyEnemy && !unit.IsDeployable &&
+                lastAttacker.TryGetValue(unit, out Unit attacker) && attacker != null &&
+                soldierByUnit.TryGetValue(attacker, out int killerId))
+            {
+                killsBySoldier[killerId]++;
+            }
+        }
+
+        // ------------------------------------------------------------------
+        // Hasil misi
+        // ------------------------------------------------------------------
+
+        private void HandleBattleEnded(bool playerWon)
+        {
+            if (resultWritten)
+            {
+                return;
+            }
+
+            resultWritten = true;
+            MissionResult result = new MissionResult
+            {
+                missionType = request.missionType,
+                nodeId = request.nodeId,
+                outcome = playerWon ? MissionOutcome.Victory : MissionOutcome.Defeat,
+                turns = TurnSystem.Instance != null ? TurnSystem.Instance.TurnNumber : 0
+            };
+
+            int survivors = 0;
+            foreach (KeyValuePair<Unit, int> pair in soldierByUnit)
+            {
+                Unit unit = pair.Key;
+                bool alive = unit != null && !unit.IsDead; // Unity null: objek sudah di-Destroy = gugur
+                SoldierMissionReport report = new SoldierMissionReport
+                {
+                    soldierId = pair.Value,
+                    survived = alive,
+                    hitPoints = alive ? unit.HitPoints : 0,
+                    maxHitPoints = alive ? unit.MaxHitPoints : 100,
+                    kills = killsBySoldier.TryGetValue(pair.Value, out int kills) ? kills : 0
+                };
+
+                if (alive)
+                {
+                    report.limbHitPoints = ReadLimbs(unit);
+                    survivors++;
+                }
+                else if (limbsAtDeath.TryGetValue(pair.Value, out int[] limbs))
+                {
+                    report.limbHitPoints = limbs;
+                }
+
+                result.enemiesKilled += report.kills;
+                result.soldiers.Add(report);
+            }
+
+            session.missionResult = result;
+            session.hasMissionResult = true;
+            session.hasPendingMission = false;
+            GameSession.Save();
+
+            string detail = $"{MissionResolver.GetMissionName(request.missionType)} — {request.nodeName}\n" +
+                            $"Prajurit selamat: {survivors}/{soldierByUnit.Count}   Kill: {result.enemiesKilled}\n" +
+                            "Hadiah, XP & luka diproses di peta.";
+            if (hud != null)
+            {
+                // Dipasang di sini (bukan Start) supaya listener MAIN LAGI bawaan BattleHud.Start sudah ada
+                // dan bisa diganti total (RemoveAllListeners).
+                hud.ConfigureEndButton("KE PETA", ReturnToGeoscape);
+                hud.SetEndDetail(detail);
+            }
+
+            Debug.Log($"[Mission] Selesai: {result.outcome}, selamat {survivors}/{soldierByUnit.Count}, kill {result.enemiesKilled}, giliran {result.turns}.");
+        }
+
+        private static int[] ReadLimbs(Unit unit)
+        {
+            int[] values = new int[SoldierRecord.LimbCount];
+            for (int i = 0; i < values.Length; i++)
+            {
+                BodyPartType part = (BodyPartType)i;
+                values[i] = unit.Limbs != null && unit.Limbs.HasPart(part) ? unit.Limbs.GetHitPoints(part) : -1;
+            }
+
+            return values;
+        }
+
+        public void ReturnToGeoscape()
+        {
+            Time.timeScale = 1f;
+            SceneManager.LoadScene(geoscapeSceneName);
+        }
+
+        /// <summary>Adapter kecil: SquadSpawner hanya mengenal interface, bukan MissionBridge.</summary>
+        private sealed class Provider : ISquadProvider
+        {
+            private readonly MissionBridge owner;
+
+            public Provider(MissionBridge owner)
+            {
+                this.owner = owner;
+            }
+
+            public bool TrySpawn(SquadSpawner spawner, StringBuilder composition) => owner.SpawnMissionSquad(spawner, composition);
+        }
+    }
+}

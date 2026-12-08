@@ -397,3 +397,35 @@ Otomatis sekali, atau **Tools > Turn Based Tactics > Setup Tahap 10 (Kelas & Ski
 
 Semua putaran: **0 error/exception**. Ke-20 skill aktif dan ke-10 pasif terpakai (laporan lengkap: `Docs/sim/Tahap10-SimReport.txt`).
 Knob balancing ada di `SquadSpawner` (jumlah Crabman, `enemyClassRemovedItem`) dan inventori `UD_Crabman`.
+
+# Tahap 11 (bagian 1): Geoscape & Transisi Data Antar-Scene
+
+## Arsitektur data (folder `Scripts/Strategy`)
+| Lapisan | Isi | Kenapa |
+|---|---|---|
+| `Data/` | `GameSessionData` (seluruh kampanye), `SoldierRecord` (HP, HP 5 limb, XP, level, jam rawat), `WorldNodeState`, `MissionRequest`/`MissionResult`, `ResourceWallet` | Plain class `[Serializable]` + `List` → langsung `JsonUtility`. State runtime **bukan** ScriptableObject (SO yang diubah saat Play ikut tersimpan ke asset di Editor dan tidak bisa ditulis di build). |
+| `Core/` | `SaveSystem` (JSON di `persistentDataPath`, tulis `.tmp` lalu `File.Replace` + `.bak`), `GameSession` (pemegang static lintas scene), `GeoscapeConfig` & `UnitRegistry` (ScriptableObject data desain), `NewGameFactory`, `GeoscapeRules` (simulasi waktu murni C#), `MissionResolver` | Logika tanpa MonoBehaviour → bisa diuji & tidak bergantung frame. Data desain tetap SO (diubah di Inspector). |
+| `Geoscape/` | `GeoscapeManager`, `GeoscapeCamera`, `GeoscapeHud`, `WorldNodeView`, `DropshipView`, `GeoscapeVisuals` | View/HUD hanya mendengar event manager/aturan. |
+| `Battle/` | `MissionBridge` | Sisi scene Battle: squad roster masuk, hasil misi keluar. |
+
+**Alur transisi:** Geoscape → `pendingMission` disimpan ke JSON **sebelum** `LoadScene` → Battle (`MissionBridge` memasang `SquadSpawner.Provider`; unit dibuat dengan HP & HP limb tersimpan sebelum `Start`) → pertempuran selesai → `MissionResult` (HP, limb, kill per prajurit) disimpan → tombol **KE PETA** → `GeoscapeManager` menerapkan hasil sekali (hadiah, XP/level, jam rawat, gugur 65% / luka parah 35%, Haven aman / Nest hancur) lalu menyimpan.
+Kenapa static + JSON, bukan `DontDestroyOnLoad`: Android bisa membunuh proses kapan saja; karena state selalu ada di disk sebelum pindah scene, kampanye bisa dilanjutkan (misi yang terputus dibatalkan, squad pulang).
+
+## World Map
+- Node acak per kampanye: Markas, 5 Haven, 3 situs jarahan, 2 Sarang. Tap node → panel info bawah + tombol aksi besar di kanan bawah (**KIRIM DROPSHIP** / **LUNCURKAN MISI**).
+- Waktu **II / 1x / 2x** (1x = 1,5 jam dunia/detik, 2x = x3). Langkah simulasi dipecah ≤ 1 jam supaya lag tidak melompati event. Peluang serangan per jam dihitung `1 - (1 - p)^jam` (tidak tergantung frame rate).
+- **Mist** tumbuh dari tiap Sarang; Haven di dalam Mist berpeluang diserang → **timer darurat 36 jam** (daftar merah kiri atas, tap = kamera ke lokasi, waktu auto-pause). Tidak ditolong → Haven jatuh, evolusi alien naik.
+- Misi: Haven diserang = *Haven Defense*, situs jarahan = *Scavenge & Extract* (atau *Elimination* bila sudah tertelan Mist), Sarang = *Nest Assault*. Jumlah musuh per tipe misi + kelas tambahan per 2 level evolusi (maks 7 musuh di peta 10x10).
+- Ekonomi harian: Material/Tech dari markas, Food dari tiap Haven, Food dimakan prajurit. Prajurit luka pulih otomatis seiring waktu.
+- Auto-save: tiap ganti hari, saat Pause, saat app ke background (`OnApplicationPause`), dan sebelum pindah scene.
+
+## Setup & cara main
+Otomatis sekali, atau **Tools > Turn Based Tactics > Setup Tahap 11 (Geoscape)**: membuat `ScriptableObjects/Strategy/UnitRegistry` + `GeoscapeConfig`, memasang `MissionBridge` di `Battle_Test`, membuat `Scenes/Geoscape.unity`, dan Build Settings = Geoscape (scene awal) + Battle_Test.
+- **Mainkan Kampanye (Geoscape)**: buka scene Geoscape lalu Play. **Hapus Save Kampanye**: mulai dari nol (atau tombol **BARU** 2x tap di HUD).
+- Uji cepat (Editor/development build): tombol **DEBUG SERANG** di peta; **F9** di pertempuran misi = sisi pemain dimainkan AI.
+- Play `Battle_Test` langsung tanpa misi pending = squad acak Tahap 10 seperti biasa (simulasi balancing tidak terpengaruh).
+
+## Hasil play-test (Editor)
+Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit roster → menang giliran 5 (3/4 selamat, 4 kill) → kembali ke peta: hadiah 40M/10T/80F, 2 prajurit dirawat 23 & 39 jam, 1 gugur → pulih otomatis hari 2–3 → serangan alami hari 4 di Haven dalam Mist → dibiarkan → Haven jatuh hari 5, evolusi Lv 1. Save dimuat ulang benar setelah Stop/Play. **0 error, 0 warning.**
+
+Bagian berikutnya Tahap 11: BaseManager (fasilitas), ResearchSystem, RosterManager (rekrut), objektif khusus per tipe misi (warga sipil Haven, titik ekstraksi), dan Retreat.
