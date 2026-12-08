@@ -65,7 +65,8 @@ namespace TurnBasedTactics.EditorTools
             Build();
         }
 
-        private static void Build()
+        /// <summary>Bangun ulang seluruh Canvas HUD (dipakai juga oleh setup tahap berikutnya).</summary>
+        internal static void Build()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
             {
@@ -174,6 +175,8 @@ namespace TurnBasedTactics.EditorTools
 
             BuildUnitPanel(safeArea, so);
             BuildActionBar(safeArea, so);
+            BuildItemBar(safeArea, so);
+            BuildItemPanel(safeArea, so);
             BuildAimPanel(safeArea, so);
             BuildEndPanel(safeArea, so);
 
@@ -237,6 +240,45 @@ namespace TurnBasedTactics.EditorTools
             Set(so, "overwatchButtonText", overwatchLabel);
             Set(so, "endTurnButton", ButtonWithLabel("EndTurnButton", bar, bottomLeft, new Vector2((width + gap) * 2f, 0f), new Vector2(width, height), AccentOrange,
                 "END\nTURN", 34, out _));
+        }
+
+        private static void BuildItemBar(RectTransform parent, SerializedObject so)
+        {
+            // Dua tombol item di atas ActionBar, rata kanan (masih zona jempol kanan; tidak menabrak panel unit
+            // kiri bawah walau layar 4:3). Tombol disembunyikan BattleHud bila unit tidak punya slot itu.
+            const float width = 230f;
+            const float height = 120f;
+            const float gap = 16f;
+            RectTransform bar = Rect("ItemBar", parent, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(1f, 0f),
+                new Vector2(-24f, 24f + 150f + gap), new Vector2(width * 2f + gap, height));
+
+            Set(so, "itemBar", bar.gameObject);
+            SerializedProperty buttons = so.FindProperty("itemButtons");
+            SerializedProperty texts = so.FindProperty("itemButtonTexts");
+            buttons.arraySize = 2;
+            texts.arraySize = 2;
+            Color itemColor = new Color(0.32f, 0.45f, 0.22f, 1f);
+            for (int i = 0; i < 2; i++)
+            {
+                Button button = ButtonWithLabel($"ItemButton{i}", bar, Vector2.zero, new Vector2(i * (width + gap), 0f), new Vector2(width, height),
+                    itemColor, "ITEM", 28, out Text label);
+                buttons.GetArrayElementAtIndex(i).objectReferenceValue = button;
+                texts.GetArrayElementAtIndex(i).objectReferenceValue = label;
+            }
+        }
+
+        private static void BuildItemPanel(RectTransform parent, SerializedObject so)
+        {
+            RectTransform panel = Rect("ItemPanel", parent, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            Vector2 top = new Vector2(0.5f, 1f);
+            Set(so, "itemPanel", panel.gameObject);
+            Set(so, "itemText", Label("ItemText", panel, top, top, new Vector2(0f, -120f), new Vector2(1700f, 110f),
+                "", 34, TextAnchor.UpperCenter, Color.white, true));
+            Set(so, "itemConfirmButton", ButtonWithLabel("ItemConfirmButton", panel, new Vector2(1f, 0f), new Vector2(-24f, 24f), new Vector2(320f, 190f),
+                AccentOrange, "LEMPAR", 44, out Text confirmLabel, new Vector2(1f, 0f)));
+            Set(so, "itemConfirmText", confirmLabel);
+            Set(so, "itemCancelButton", ButtonWithLabel("ItemCancelButton", panel, Vector2.zero, new Vector2(24f, 24f), new Vector2(260f, 150f), AccentGrey,
+                "BATAL", 38, out _));
         }
 
         private static void BuildAimPanel(RectTransform parent, SerializedObject so)

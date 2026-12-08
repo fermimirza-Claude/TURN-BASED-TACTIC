@@ -393,6 +393,34 @@ namespace TurnBasedTactics.Actions
             }
         }
 
+        /// <summary>
+        /// Dipakai sistem aksi lain (mis. ItemActionSystem) untuk mengambil alih input: preview gerak dibersihkan,
+        /// overlay jangkauan dimatikan, dan tap grid di sini diabaikan sampai EndExternalAction.
+        /// </summary>
+        public bool TryBeginExternalAction()
+        {
+            if (isBusy || !IsPlayerPhase || selectedUnit == null || selectedUnit.IsMoving)
+            {
+                return false;
+            }
+
+            ClearPreview();
+            SetBusy(true);
+            gridVisual.ClearOverlay();
+            gridVisual.SetSelected(null);
+            return true;
+        }
+
+        public void EndExternalAction()
+        {
+            SetBusy(false);
+            RefreshReachable();
+            RefreshVisual();
+        }
+
+        /// <summary>Laporkan aksi yang ditolak (toast di HUD) dari sistem aksi lain.</summary>
+        public void ReportBlocked(string reason) => OnActionBlocked?.Invoke(reason);
+
         private void SetBusy(bool value)
         {
             isBusy = value;

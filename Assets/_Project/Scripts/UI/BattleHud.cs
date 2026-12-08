@@ -12,7 +12,7 @@ namespace TurnBasedTactics.UI
     /// <summary>
     /// HUD pertempuran (uGUI) untuk mobile. Murni lapisan tampilan: TIDAK berisi aturan game,
     /// hanya mendengar event dari sistem gameplay lalu memperbarui teks/bar, dan meneruskan tombol
-    /// ke API gameplay (UnitActionSystem, TurnSystem, FreeAimController).
+    /// ke API gameplay (UnitActionSystem, TurnSystem, FreeAimController, ItemActionSystem).
     ///
     /// Performa Android:
     ///   - Event-driven: tidak ada polling di Update (kecuali fade toast saat sedang tampil).
@@ -45,6 +45,17 @@ namespace TurnBasedTactics.UI
         [SerializeField] private Text overwatchButtonText;
         [SerializeField] private Button endTurnButton;
 
+        [Header("Item")]
+        [Tooltip("Satu tombol per slot inventori unit terpilih (slot lebih = tombol disembunyikan).")]
+        [SerializeField] private GameObject itemBar;
+        [SerializeField] private Button[] itemButtons;
+        [SerializeField] private Text[] itemButtonTexts;
+        [SerializeField] private GameObject itemPanel;
+        [SerializeField] private Text itemText;
+        [SerializeField] private Button itemConfirmButton;
+        [SerializeField] private Text itemConfirmText;
+        [SerializeField] private Button itemCancelButton;
+
         [Header("Toast")]
         [SerializeField] private CanvasGroup toastGroup;
         [SerializeField] private Text toastText;
@@ -73,6 +84,7 @@ namespace TurnBasedTactics.UI
         private TurnSystem turnSystem;
         private FreeAimController freeAim;
         private OverwatchSystem overwatch;
+        private ItemActionSystem itemSystem;
         private Unit selectedUnit;
         private float toastTimer;
 
@@ -82,6 +94,7 @@ namespace TurnBasedTactics.UI
             turnSystem = TurnSystem.Instance;
             freeAim = FreeAimController.Instance;
             overwatch = OverwatchSystem.Instance;
+            itemSystem = ItemActionSystem.Instance;
 
             // --- Event gameplay → tampilan
             if (actionSystem != null)
@@ -112,9 +125,21 @@ namespace TurnBasedTactics.UI
                 overwatch.OnReactionFired += HandleReactionFired;
             }
 
+            if (itemSystem != null)
+            {
+                itemSystem.OnTargetingStarted += HandleItemTargetingStarted;
+                itemSystem.OnTargetingEnded += HandleItemTargetingEnded;
+                itemSystem.OnPreviewChanged += HandleItemPreviewChanged;
+                itemSystem.OnItemUsed += HandleItemUsed;
+                itemSystem.OnUsingChanged += HandleItemUsingChanged;
+            }
+
             Unit.OnAnyActionPointsChanged += HandleAnyActionPointsChanged;
             Unit.OnAnyUnitDied += HandleAnyUnitDied;
+            Unit.OnAnyUnitHealed += HandleAnyUnitHealed;
             UnitLimbs.OnAnyLimbDamaged += HandleAnyLimbDamaged;
+            UnitLimbs.OnAnyLimbsHealed += HandleAnyLimbsHealed;
+            UnitInventory.OnAnyInventoryChanged += HandleAnyInventoryChanged;
 
             // --- Tombol → gameplay
             nextUnitButton.onClick.AddListener(() => actionSystem?.SelectNextUnit());
@@ -123,6 +148,15 @@ namespace TurnBasedTactics.UI
             fireButton.onClick.AddListener(() => freeAim?.Fire());
             cancelButton.onClick.AddListener(() => freeAim?.Cancel());
             restartButton.onClick.AddListener(RestartBattle);
+            for (int i = 0; i < itemButtons.Length; i++)
+            {
+                int slot = i; // salin index untuk closure (dibuat sekali di Start, bukan per frame)
+                itemButtons[i].onClick.AddListener(() => UseItemSlot(slot));
+            }
+
+            itemConfirmButton.onClick.AddListener(() => itemSystem?.ConfirmPreview());
+            itemCancelButton.onClick.AddListener(() => itemSystem?.Cancel());
+            itemPanel.SetActive(false);
 
             aimPanel.SetActive(false);
             endPanel.SetActive(false);
@@ -164,9 +198,21 @@ namespace TurnBasedTactics.UI
                 overwatch.OnReactionFired -= HandleReactionFired;
             }
 
+            if (itemSystem != null)
+            {
+                itemSystem.OnTargetingStarted -= HandleItemTargetingStarted;
+                itemSystem.OnTargetingEnded -= HandleItemTargetingEnded;
+                itemSystem.OnPreviewChanged -= HandleItemPreviewChanged;
+                itemSystem.OnItemUsed -= HandleItemUsed;
+                itemSystem.OnUsingChanged -= HandleItemUsingChanged;
+            }
+
             Unit.OnAnyActionPointsChanged -= HandleAnyActionPointsChanged;
             Unit.OnAnyUnitDied -= HandleAnyUnitDied;
+            Unit.OnAnyUnitHealed -= HandleAnyUnitHealed;
             UnitLimbs.OnAnyLimbDamaged -= HandleAnyLimbDamaged;
+            UnitLimbs.OnAnyLimbsHealed -= HandleAnyLimbsHealed;
+            UnitInventory.OnAnyInventoryChanged -= HandleAnyInventoryChanged;
             SetObservedUnit(null);
         }
 
@@ -224,6 +270,30 @@ namespace TurnBasedTactics.UI
             if (limbs.Unit == selectedUnit)
             {
                 RefreshUnitPanel();
+            }
+        }
+
+        private void HandleAnyUnitHealed(Unit unit, int amount)
+        {
+            if (unit == selectedUnit)
+            {
+                RefreshUnitPanel();
+            }
+        }
+
+        private void HandleAnyLimbsHealed(UnitLimbs limbs)
+        {
+            if (limbs.Unit == selectedUnit)
+            {
+                RefreshUnitPanel();
+            }
+        }
+
+        private void HandleAnyInventoryChanged(Unit unit)
+        {
+            if (unit == selectedUnit)
+            {
+                RefreshActionButtons();
             }
         }
 
@@ -288,6 +358,7 @@ namespace TurnBasedTactics.UI
             aimPanel.SetActive(true);
             unitPanel.SetActive(false);
             actionBar.SetActive(false);
+            itemBar.SetActive(false);
             previewText.gameObject.SetActive(false);
 
             WeaponDefinition weapon = freeAim.CurrentWeapon;
@@ -299,6 +370,7 @@ namespace TurnBasedTactics.UI
         {
             aimPanel.SetActive(false);
             actionBar.SetActive(true);
+            itemBar.SetActive(true);
             RefreshUnitPanel();
             RefreshActionButtons();
         }
@@ -321,12 +393,62 @@ namespace TurnBasedTactics.UI
         }
 
         // ------------------------------------------------------------------
+        // Mode item
+        // ------------------------------------------------------------------
+
+        private void UseItemSlot(int slot)
+        {
+            if (itemSystem == null || selectedUnit == null || slot >= selectedUnit.Inventory.SlotCount)
+            {
+                return;
+            }
+
+            itemSystem.BeginTargeting(selectedUnit.Inventory.GetItem(slot));
+        }
+
+        private void HandleItemTargetingStarted(Unit user, ItemDefinition item)
+        {
+            itemPanel.SetActive(true);
+            actionBar.SetActive(false);
+            itemBar.SetActive(false);
+            unitPanel.SetActive(false);
+            previewText.gameObject.SetActive(false);
+            string verb = item.Targeting == ItemTargeting.GroundTile ? "LEMPAR" : "PAKAI";
+            itemConfirmText.text = $"{verb}\n{item.ActionPointCost} AP";
+            itemCancelButton.interactable = true;
+        }
+
+        private void HandleItemTargetingEnded()
+        {
+            itemPanel.SetActive(false);
+            actionBar.SetActive(true);
+            itemBar.SetActive(true);
+            RefreshUnitPanel();
+            RefreshActionButtons();
+        }
+
+        private void HandleItemPreviewChanged(string text, bool valid)
+        {
+            itemText.text = text;
+            itemConfirmButton.interactable = valid && !itemSystem.IsUsing;
+        }
+
+        private void HandleItemUsingChanged(bool usingItem)
+        {
+            itemConfirmButton.interactable = !usingItem && itemSystem.PreviewValid;
+            itemCancelButton.interactable = !usingItem;
+        }
+
+        private void HandleItemUsed(Unit user, ItemDefinition item, string summary) => ShowToast(summary);
+
+        // ------------------------------------------------------------------
         // Panel unit & tombol
         // ------------------------------------------------------------------
 
         private void RefreshUnitPanel()
         {
-            bool show = selectedUnit != null && !selectedUnit.IsDead && (freeAim == null || !freeAim.IsAiming);
+            bool show = selectedUnit != null && !selectedUnit.IsDead && (freeAim == null || !freeAim.IsAiming) &&
+                        (itemSystem == null || !itemSystem.IsTargeting);
             unitPanel.SetActive(show);
             if (!show)
             {
@@ -374,6 +496,23 @@ namespace TurnBasedTactics.UI
                                 overwatch.CanEnterOverwatch(selectedUnit, out _);
             overwatchButton.interactable = canOverwatch;
             overwatchButtonText.text = selectedUnit != null && selectedUnit.IsOnOverwatch ? "SIAGA" : "OVERWATCH";
+
+            // Tombol item: satu per slot inventori unit terpilih, label "GRANAT x2 · 2 AP".
+            int slots = selectedUnit != null ? selectedUnit.Inventory.SlotCount : 0;
+            for (int i = 0; i < itemButtons.Length; i++)
+            {
+                bool hasSlot = i < slots;
+                itemButtons[i].gameObject.SetActive(hasSlot);
+                if (!hasSlot)
+                {
+                    continue;
+                }
+
+                ItemDefinition item = selectedUnit.Inventory.GetItem(i);
+                int charges = selectedUnit.Inventory.GetCharges(i);
+                itemButtonTexts[i].text = $"{item.ButtonLabel} x{charges}\n{item.ActionPointCost} AP";
+                itemButtons[i].interactable = canAct && itemSystem != null && itemSystem.CanUse(selectedUnit, item, out _);
+            }
         }
 
         private void ShowToast(string message)

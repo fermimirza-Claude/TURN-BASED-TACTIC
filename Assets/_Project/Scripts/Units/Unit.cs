@@ -36,6 +36,9 @@ namespace TurnBasedTactics.Units
         /// <summary>Dipanggil saat unit mana pun mati.</summary>
         public static event Action<Unit> OnAnyUnitDied;
 
+        /// <summary>Parameter: unit, jumlah HP yang benar-benar dipulihkan.</summary>
+        public static event Action<Unit, int> OnAnyUnitHealed;
+
         /// <summary>Parameter: unit, damage yang diterima.</summary>
         public event Action<Unit, int> OnDamaged;
         public event Action<Unit> OnDied;
@@ -52,6 +55,7 @@ namespace TurnBasedTactics.Units
         private int actionPoints;
         private int hitPoints;
         private UnitLimbs limbs;
+        private UnitInventory inventory;
         private GridPosition gridPosition;
         private bool isRegistered;
 
@@ -98,6 +102,9 @@ namespace TurnBasedTactics.Units
         /// <summary>Limb system (boleh null bila unit tidak punya hitbox bagian tubuh).</summary>
         public UnitLimbs Limbs => limbs;
 
+        /// <summary>Item yang dibawa unit (granat, medkit). Tidak pernah null.</summary>
+        public UnitInventory Inventory => inventory;
+
         /// <summary>
         /// True bila collider milik unit ini (root atau hitbox bagian tubuh di child).
         /// Transform.IsChildOf murah (jalan naik parent) dan tidak alokasi.
@@ -142,6 +149,7 @@ namespace TurnBasedTactics.Units
         private void Awake()
         {
             limbs = GetComponent<UnitLimbs>();
+            inventory = new UnitInventory(this, definition != null ? definition.StartingItems : null);
         }
 
         private void Start()
@@ -260,6 +268,27 @@ namespace TurnBasedTactics.Units
             {
                 LevelGrid.Instance.NotifyGridObjectChanged(gridPosition);
             }
+        }
+
+        /// <summary>Pulihkan HP total (tidak melebihi maksimum). Mengembalikan jumlah yang benar-benar pulih.</summary>
+        public int Heal(int amount)
+        {
+            if (IsDead || amount <= 0)
+            {
+                return 0;
+            }
+
+            int before = hitPoints;
+            hitPoints = Mathf.Min(MaxHitPoints, hitPoints + amount);
+            int healed = hitPoints - before;
+            Debug.Log($"[Unit] '{name}' pulih {healed} HP, kini {hitPoints}/{MaxHitPoints}.");
+            OnAnyUnitHealed?.Invoke(this, healed);
+            if (isRegistered && LevelGrid.Instance != null)
+            {
+                LevelGrid.Instance.NotifyGridObjectChanged(gridPosition);
+            }
+
+            return healed;
         }
 
         private void Die()

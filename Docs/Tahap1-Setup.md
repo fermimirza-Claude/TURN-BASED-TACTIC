@@ -311,3 +311,47 @@ ringkasan di Console (`[Sim] SELESAI ...`). Semua sistem asli (proyektil, cover,
 Target "Normal" ±65-75% untuk pemain AI sederhana; pemain manusia (bisa memilih posisi & bagian tubuh) seharusnya lebih tinggi.
 Akurasi AI via aim error dipilih daripada menurunkan HP/damage saja: trade-off murah di Android (1x `Random.insideUnitCircle` per
 tembakan, 0 alokasi) dan tetap balistik nyata, jadi cover tetap bermakna.
+
+---
+
+# Tahap 9: Item & Granat
+
+Setup otomatis: `Scripts/Editor/Stage9ItemSetup.cs` (sekali bila `Scenes/.stage9_done` belum ada, atau
+**Tools > Turn Based Tactics > Setup Tahap 9 (Item & Granat)**, aman diulang). Yang dibuat:
+- `ScriptableObjects/Items/ID_FragGrenade` (Granat Frag) & `ID_Medkit`
+- `UD_Assault`: 1 granat + 1 medkit; `UD_Crabman`: 1 granat + 1 medkit (Inspector > Starting Items)
+- GameObject `ItemActionSystem`; HUD dibangun ulang dengan 2 tombol item (di atas tombol aksi) + panel sasaran
+
+| Script | Fungsi |
+|---|---|
+| `ItemDefinition` (SO abstrak) | Nama, label tombol, AP, jangkauan, butuh tangan utuh, jenis sasaran |
+| `GrenadeDefinition` | 40 dmg di pusat → 50% di tepi radius 3 m, 35% damage ke SEMUA bagian tubuh, obstacle di antara = x0.25, lintasan parabola |
+| `MedkitDefinition` | +40 HP, +25 HP tiap bagian tubuh, bagian hancur pulih (debuff hilang); diri sendiri / tile sebelah |
+| `UnitInventory` | Class C# milik `Unit` (bukan komponen); charges per pertempuran, event `OnAnyInventoryChanged` |
+| `ItemActionSystem` | Mode sasaran pemain (tap → preview, tap lagi / LEMPAR → pakai), `SimulateGrenade` (lintasan & korban, sama persis dengan eksekusi), `Use()` coroutine untuk pemain & AI |
+| `UnitLimbs` | `ApplyBlastDamage` (ledakan kena semua bagian), `HealAll` |
+| `Unit` | `Heal`, `Inventory`, event `OnAnyUnitHealed` |
+| `EnemyAI` | Medkit bila HP < 50%; granat bila kena ≥ 2 lawan atau nilainya > perkiraan damage tembakan (luka kawan x2) |
+| `BattleHud` | Tombol "GRANAT x1 / 2 AP", panel sasaran (teks preview, LEMPAR/PAKAI, BATAL), toast hasil |
+
+Matematika: lintasan `P(t) = lerp(A, B, t) + up * h * 4t(1-t)`, h = 2 m + 0.3 x jarak. Lintasan dicek per segmen
+(24 Linecast); menabrak obstacle → meledak di titik tabrak (garis preview jadi merah, teks "MENABRAK obstacle!").
+
+## Tes
+| Cek | Hasil |
+|---|---|
+| Tombol GRANAT | Tile dalam 6 tile disorot, teks "tap tile sasaran" |
+| Tap (5,7) | Lintasan kuning, tile ledakan oranye, "Crabman_2 -26" (kena tepi + cover) |
+| LEMPAR | Granat terbang, Crabman_2 100 → 74 HP, toast, tombol jadi GRANAT x0/x1, AP 4 → 2 |
+| MEDKIT (kaki hancur, 70 HP) | Preview "+40 HP, pulihkan Kaki", PAKAI → 110/120, bar Kaki kembali kuning, MEDKIT x0 |
+
+## Simulasi (20 pertempuran AI-vs-AI)
+| Konfigurasi | Menang | Rata-rata giliran | Pemain hidup |
+|---|---|---|---|
+| Tanpa item (Tahap 8) | 65% | 4.7 | 1.15 / 2 |
+| Pemain 2 granat (50 dmg) + medkit, musuh 1 granat | 100% | 2.7 | 1.95 / 2 |
+| Pemain 1 granat (40 dmg) + medkit, musuh 1 granat | 100% | 3.5 | 2.00 / 2 |
+| **Kedua pihak 1 granat (40) + 1 medkit (dipakai)** | **85%** | 4.2 | 1.70 / 2 |
+
+Catatan Android: preview dihitung hanya saat tile sasaran berubah; LineRenderer, bola granat & ledakan dibuat sekali lalu
+dipakai ulang; ledakan memeriksa `Unit.AllUnits` (beberapa unit) alih-alih `OverlapSphere` sehingga tanpa alokasi.

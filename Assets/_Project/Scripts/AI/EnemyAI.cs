@@ -1,5 +1,6 @@
 using System.Collections;
 using System.Collections.Generic;
+using TurnBasedTactics.Actions;
 using TurnBasedTactics.CameraSystem;
 using TurnBasedTactics.Combat;
 using TurnBasedTactics.Core;
@@ -20,6 +21,10 @@ namespace TurnBasedTactics.AI
     ///   3. Jalan ke tile terbaik (Overwatch pemain bisa memotong di tengah jalan).
     ///   4. Tembak target yang paling terlihat (target yang sudah ditembak rekan di fase ini diberi penalti
     ///      sesuai AIDifficultyDefinition); bila tidak ada target terlihat, masuk Overwatch.
+    ///
+    /// Item: medkit dipakai ke diri sendiri bila HP di bawah ambang di awal aksi; granat dilempar bila
+    /// mengenai ≥ 2 lawan, atau bila tidak ada lawan yang bisa ditembak tapi granat bisa mengenai lawan
+    /// (mis. lawan di balik full cover) tanpa melukai kawan.
     ///
     /// Faksi yang dikendalikan bisa diganti (controlsEnemies = false) supaya AutoBattleSimulator bisa memakai
     /// otak yang sama untuk sisi pemain saat mengukur win rate balancing.
@@ -68,6 +73,16 @@ namespace TurnBasedTactics.AI
         [SerializeField] private float rangePenaltyPerTile = 2f;
         [SerializeField] private float apCostPenalty = 3f;
 
+        [Header("Item")]
+        [Tooltip("Pakai medkit ke diri sendiri bila HP di bawah fraksi ini.")]
+        [SerializeField, Range(0f, 1f)] private float medkitHealthThreshold = 0.5f;
+
+        [Tooltip("Bobot damage ke kawan saat menilai lemparan granat (2 = luka kawan dihitung dua kali lipat).")]
+        [SerializeField, Min(0f)] private float friendlyFireWeight = 2f;
+
+        [Tooltip("Perkiraan fraksi peluru yang kena saat menembak, untuk membandingkan tembakan vs granat.")]
+        [SerializeField, Range(0.05f, 1f)] private float expectedShotHitRate = 0.5f;
+
         private readonly List<Unit> actingEnemies = new List<Unit>(8);
         private readonly List<Unit> playerUnits = new List<Unit>(8); // = unit lawan dari faksi yang dikendalikan
         private readonly List<Unit> targetedThisPhase = new List<Unit>(8);
@@ -75,6 +90,7 @@ namespace TurnBasedTactics.AI
         private readonly List<int> candidateCosts = new List<int>(128);
         private readonly List<GridPosition> path = new List<GridPosition>(32);
         private readonly BurstResult burstResult = new BurstResult();
+        private readonly List<BlastHit> blastHits = new List<BlastHit>(8);
 
         private GridPathfinder pathfinder;
         private bool moveFinished;
@@ -161,6 +177,15 @@ namespace TurnBasedTactics.AI
 
             yield return new WaitForSeconds(thinkDelay);
 
+            // --- 0. Obati diri sendiri bila luka parah (sebelum menghitung anggaran gerak).
+            ItemActionSystem items = ItemActionSystem.Instance;
+            if (items != null && enemy.HitPoints < enemy.MaxHitPoints * medkitHealthThreshold &&
+                enemy.Inventory.TryFind(out MedkitDefinition medkit) && items.CanUse(enemy, medkit, out _))
+            {
+                yield return items.Use(enemy, medkit, enemy.GridPosition);
+                yield return new WaitForSeconds(thinkDelay * 0.5f);
+            }
+
             // --- 1. Anggaran gerak: sisakan AP untuk menembak bila senjata bisa dipakai.
             bool canUseWeapon = enemy.Weapon != null && (enemy.Limbs == null || enemy.Limbs.CanUseWeapon(enemy.Weapon, out _));
             int shotCost = canUseWeapon ? enemy.Weapon.ActionPointCost : 0;
@@ -226,10 +251,16 @@ namespace TurnBasedTactics.AI
                 yield break; // tumbang kena Overwatch di jalan, atau pertempuran sudah selesai
             }
 
-            // --- 4. Tembak atau siaga.
+            // --- 4. Granat, tembak, atau siaga.
             CollectPlayers();
             Unit target = canUseWeapon ? PickTarget(enemy) : null;
-            if (target != null && enemy.TrySpendActionPoints(enemy.Weapon.ActionPointCost))
+            float shotValue = EstimateShotValue(enemy, target);
+            if (items != null && TryPickGrenadeTarget(enemy, items, shotValue, out GrenadeDefinition grenade, out GridPosition grenadeTile))
+            {
+                yield return new WaitForSeconds(thinkDelay * 0.5f);
+                yield return items.Use(enemy, grenade, grenadeTile);
+            }
+            else if (target != null && enemy.TrySpendActionPoints(enemy.Weapon.ActionPointCost))
             {
                 targetedThisPhase.Add(target);
                 yield return new WaitForSeconds(thinkDelay * 0.5f);
@@ -321,6 +352,71 @@ namespace TurnBasedTactics.AI
             score -= exposedTo * exposedPenalty;
             score -= enemy.GetActionPointCostForPath(moveCost) * apCostPenalty;
             return score;
+        }
+
+        /// <summary>
+        /// Coba tiap tile lawan sebagai sasaran granat (simulasi lintasan & ledakan yang sama dengan pemain).
+        /// Nilai = damage ke lawan - friendlyFireWeight x damage ke kawan (termasuk diri sendiri).
+        /// Dipakai bila mengenai ≥ 2 lawan, atau nilainya melebihi perkiraan damage tembakan terbaik
+        /// (shotValue = 0 bila tidak ada lawan yang bisa ditembak).
+        /// </summary>
+        private bool TryPickGrenadeTarget(Unit enemy, ItemActionSystem items, float shotValue, out GrenadeDefinition grenade, out GridPosition tile)
+        {
+            tile = default;
+            if (!enemy.Inventory.TryFind(out grenade) || !items.CanUse(enemy, grenade, out _))
+            {
+                return false;
+            }
+
+            float bestValue = 0f;
+            int bestOpponentsHit = 0;
+            bool found = false;
+            for (int i = 0; i < playerUnits.Count; i++)
+            {
+                GridPosition candidate = playerUnits[i].GridPosition;
+                if (!items.IsValidTarget(enemy, grenade, candidate, out _))
+                {
+                    continue;
+                }
+
+                items.SimulateGrenade(enemy, grenade, candidate, blastHits, out _);
+                float value = 0f;
+                int opponentsHit = 0;
+                for (int h = 0; h < blastHits.Count; h++)
+                {
+                    if (blastHits[h].unit.IsEnemy == enemy.IsEnemy)
+                    {
+                        value -= blastHits[h].damage * friendlyFireWeight;
+                    }
+                    else
+                    {
+                        value += blastHits[h].damage;
+                        opponentsHit++;
+                    }
+                }
+
+                if (value > bestValue)
+                {
+                    bestValue = value;
+                    bestOpponentsHit = opponentsHit;
+                    tile = candidate;
+                    found = true;
+                }
+            }
+
+            return found && (bestOpponentsHit >= 2 || bestValue > shotValue);
+        }
+
+        /// <summary>Perkiraan damage tembakan: peluru x damage x fraksi tubuh terlihat x peluang kena rata-rata.</summary>
+        private float EstimateShotValue(Unit enemy, Unit target)
+        {
+            if (target == null || enemy.Weapon == null || LineOfSightSystem.Instance == null)
+            {
+                return 0f;
+            }
+
+            float visibility = LineOfSightSystem.Instance.Evaluate(enemy.GridPosition, target).VisibleFraction;
+            return enemy.Weapon.BulletsPerShot * enemy.Weapon.DamagePerBullet * visibility * expectedShotHitRate;
         }
 
         /// <summary>

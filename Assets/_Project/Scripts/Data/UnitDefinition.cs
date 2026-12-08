@@ -31,6 +31,9 @@ namespace TurnBasedTactics.Data
         [Tooltip("Senjata utama unit.")]
         [SerializeField] private WeaponDefinition primaryWeapon;
 
+        [Tooltip("Item bawaan di awal pertempuran (granat, medkit, ...).")]
+        [SerializeField] private ItemLoadout[] startingItems = new ItemLoadout[0];
+
         [Header("Gerak (visual)")]
         [Tooltip("Kecepatan jalan di dunia (unit/detik).")]
         [SerializeField, Min(0.1f)] private float moveSpeed = 5f;
@@ -44,6 +47,7 @@ namespace TurnBasedTactics.Data
         public int MaxHitPoints => maxHitPoints;
         public WeaponDefinition PrimaryWeapon => primaryWeapon;
         public BodyPlanDefinition BodyPlan => bodyPlan;
+        public ItemLoadout[] StartingItems => startingItems;
         public float MoveSpeed => moveSpeed;
         public float TurnSharpness => turnSharpness;
     }

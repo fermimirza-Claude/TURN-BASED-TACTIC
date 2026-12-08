@@ -27,6 +27,9 @@ namespace TurnBasedTactics.Units
         /// <summary>Parameter: limbs, bagian yang baru saja hancur.</summary>
         public static event Action<UnitLimbs, BodyPartType> OnAnyLimbDisabled;
 
+        /// <summary>Parameter: limbs yang dipulihkan (medkit).</summary>
+        public static event Action<UnitLimbs> OnAnyLimbsHealed;
+
         public event Action<UnitLimbs> OnLimbsChanged;
 
         private Unit unit;
@@ -182,6 +185,88 @@ namespace TurnBasedTactics.Units
 
             // Ke HP total (bisa membuat unit mati). Dipanggil terakhir karena unit bisa nonaktif setelahnya.
             unit.TakeDamage(finalDamage, hitPoint, hitDirection);
+        }
+
+        /// <summary>
+        /// Damage ledakan: SEMUA bagian tubuh kena 'limbDamage' (tanpa pengali headshot), lalu HP total kena
+        /// 'unitDamage' sekali. Beda dengan peluru yang hanya mengenai satu bagian.
+        /// </summary>
+        public void ApplyBlastDamage(int unitDamage, int limbDamage, Vector3 center)
+        {
+            if (unit.IsDead || unitDamage <= 0)
+            {
+                return;
+            }
+
+            if (plan != null && limbDamage > 0)
+            {
+                bool anyDisabled = false;
+                for (int i = 0; i < BodyPartTypes.Count; i++)
+                {
+                    if (!hasPart[i] || hitPoints[i] <= 0)
+                    {
+                        continue;
+                    }
+
+                    hitPoints[i] = Mathf.Max(0, hitPoints[i] - limbDamage);
+                    OnAnyLimbDamaged?.Invoke(this, (BodyPartType)i, limbDamage, hitPoints[i]);
+                    if (hitPoints[i] == 0)
+                    {
+                        anyDisabled = true;
+                        Debug.Log($"[Limb] '{name}' {BodyPartTypes.DisplayName((BodyPartType)i)} HANCUR kena ledakan! {DescribeDebuff((BodyPartType)i)}");
+                    }
+                }
+
+                if (anyDisabled)
+                {
+                    RecalculateModifiers();
+                    for (int i = 0; i < BodyPartTypes.Count; i++)
+                    {
+                        if (hasPart[i] && hitPoints[i] == 0)
+                        {
+                            OnAnyLimbDisabled?.Invoke(this, (BodyPartType)i);
+                        }
+                    }
+                }
+
+                OnLimbsChanged?.Invoke(this);
+            }
+
+            Vector3 direction = transform.position - center;
+            unit.TakeDamage(unitDamage, transform.position, direction.sqrMagnitude > 0.0001f ? direction.normalized : Vector3.up);
+        }
+
+        /// <summary>
+        /// Pulihkan tiap bagian tubuh sebanyak 'amount'. Bagian yang hancur hanya pulih bila restoreDisabled,
+        /// dan debuff dihitung ulang (mis. kaki pulih → biaya gerak normal lagi).
+        /// </summary>
+        public void HealAll(int amount, bool restoreDisabled)
+        {
+            if (plan == null || amount <= 0 || unit.IsDead)
+            {
+                return;
+            }
+
+            bool disabledChanged = false;
+            for (int i = 0; i < BodyPartTypes.Count; i++)
+            {
+                if (!hasPart[i] || (hitPoints[i] <= 0 && !restoreDisabled))
+                {
+                    continue;
+                }
+
+                bool wasDisabled = hitPoints[i] <= 0;
+                hitPoints[i] = Mathf.Min(maxHitPoints[i], hitPoints[i] + amount);
+                disabledChanged |= wasDisabled && hitPoints[i] > 0;
+            }
+
+            if (disabledChanged)
+            {
+                RecalculateModifiers();
+            }
+
+            OnLimbsChanged?.Invoke(this);
+            OnAnyLimbsHealed?.Invoke(this);
         }
 
         private void HandleTurnChanged(int turn)
