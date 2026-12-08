@@ -355,3 +355,45 @@ Matematika: lintasan `P(t) = lerp(A, B, t) + up * h * 4t(1-t)`, h = 2 m + 0.3 x 
 
 Catatan Android: preview dihitung hanya saat tile sasaran berubah; LineRenderer, bola granat & ledakan dibuat sekali lalu
 dipakai ulang; ledakan memeriksa `Unit.AllUnits` (beberapa unit) alih-alih `OverlapSphere` sehingga tanpa alokasi.
+
+# Tahap 10: Kelas Unit & Skill Tree
+
+## Arsitektur (folder `Scripts/Abilities`)
+
+| Bagian | Isi |
+|---|---|
+| `UnitClassDefinition` (SO, `UC_*`) | Identitas kelas, warna, `ArmorProfile` per bagian tubuh, `skillTree[]` (skill + level syarat + prasyarat). |
+| `AbilityDefinition` → `ActiveAbilityDefinition` / `PassiveAbilityDefinition` (SO, `AB_*` / `PA_*`) | Skill aktif: biaya AP, cooldown, targeting (Self/Tile/EnemyUnit/AllyUnit), jangkauan, area, LoS, `Execute()` coroutine, `EvaluateForAI()`. Pasif: hook virtual (spread, biaya AP, damage keluar/masuk, aura armor, blok mental, dsb.). |
+| 6 tipe skill aktif generik | `MoveAbility` (Dash, Jet Jump), `SelfBuffAbility` (Quick Aim, Rapid Clearance, Adrenaline, Armor Break, Vanish, Hazard Immunity), `TargetUnitAbility` (Marked, Mind Control, Field Repair), `AreaAbility` (War Cry, Barrage, Cluster Bomb, Shredder, Mind Crush), `MeleeAbility` (Bash, Shield Bash), `DeployAbility` (Auto-Turret, Decoy, Bulwark). |
+| `StatusEffectDefinition` (SO, `SE_*`) | Data murni: DoT + tipe damage, shred armor, penalti AP, pengali damage/spread/gerak, stealth, mind control, blok serangan, kekebalan, rantai status (Burn → 30% Panic, Adrenaline → Lemas). |
+| `UnitAbilities` (komponen per unit) | Slot skill aktif (cooldown, pemakaian), pasif, status aktif, semua query modifier. |
+| `DamageInfo` + `DamageResolver` | Satu pipeline untuk peluru, granat, skill, DoT: kekebalan → pengali penyerang/target → Armor Break → armor bagian tubuh + aura. |
+| `AbilitySystem` (IPhaseStartHandler) | Awal fase: tick status, hazard api/asam, lepas Bulwark, turret menembak. |
+| `CombatReactions` | Antrean reaksi (Return Fire) diproses setelah burst selesai, jadi tembakan tidak tumpang tindih. |
+| `SquadSpawner` + `UnitFactory` | Squad acak tiap pertempuran: pemain 4 kelas berbeda, musuh 2 Crabman + 2 kelas acak. |
+
+Mind Control membalik faksi unit (`SetFactionFlipped`) sampai awal giliran pengendali berikutnya. Menang/kalah tetap dihitung dari faksi asli dan tidak menghitung turret/decoy.
+
+## UI skill (zona jempol kanan)
+`AbilityBarView` dibangun saat runtime di atas bar item: tombol di-pool (maks 6), warna = warna skill, baris 2 = biaya AP atau sisa cooldown, abu-abu bila tidak bisa dipakai, ScrollRect horizontal + `RectMask2D` bila skill lebih banyak dari lebar bar. Baris kecil di atasnya menampilkan kelas + nama pasif.
+Alur: tombol skill → tile valid disorot ungu → tap sasaran (area efek disorot + teks preview) → tap lagi atau **PAKAI** (kanan bawah). **BATAL** di kiri bawah, sama dengan mode item & bidik.
+
+Trade-off Android: `RectMask2D` (clip di CPU, tanpa stencil) dipilih daripada `Mask`; tombol tidak dibuat ulang saat ganti unit, hanya diisi ulang lewat event.
+
+## Setup
+Otomatis sekali, atau **Tools > Turn Based Tactics > Setup Tahap 10 (Kelas & Skill)**. Membuat 16 `SE_*`, 30 `AB_*`/`PA_*`, 10 `UC_*`, senjata kelas, 10 `UD_*` + `UD_AutoTurret`/`UD_Decoy`, lalu memasang AbilitySystem, HazardSystem, CombatVfx, AbilityActionSystem, SquadSpawner, dan AbilityBarView. Unit lama di scene dihapus.
+
+## Simulasi
+**Tools > Turn Based Tactics > Simulasi Kelas Acak (30 pertempuran)**. Hasil di Console (`[Sim] SELESAI`) dan di file `Logs/SimReport.txt`: win rate, komposisi squad tiap pertempuran, jumlah error, dan berapa kali tiap skill/pasif/status terpakai.
+
+## Hasil simulasi (squad acak, AI-vs-AI)
+| Komposisi musuh (vs 4 kelas pemain, 1 granat + 1 medkit) | N | Menang |
+|---|---|---|
+| 2 Crabman + 2 kelas (semua granat+medkit) | 60 | 82% (73% & 90%) |
+| 3 Crabman granat+medkit + 2 kelas | 40 | 63% |
+| 3 Crabman granat saja + 2 kelas | 40 | 80% |
+| 3 Crabman medkit saja + 2 kelas | 40 | 88% |
+| **3 Crabman granat+medkit + 2 kelas tanpa granat (final)** | 40 | **75%** (30 M / 9 K / 1 seri), rata-rata 5.3 giliran |
+
+Semua putaran: **0 error/exception**. Ke-20 skill aktif dan ke-10 pasif terpakai (laporan lengkap: `Docs/sim/Tahap10-SimReport.txt`).
+Knob balancing ada di `SquadSpawner` (jumlah Crabman, `enemyClassRemovedItem`) dan inventori `UD_Crabman`.

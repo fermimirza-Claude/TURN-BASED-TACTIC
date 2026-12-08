@@ -238,10 +238,23 @@ namespace TurnBasedTactics.Debugging
             if (battlesDone >= battlesRequested)
             {
                 float n = Mathf.Max(1, battlesDone);
-                Debug.Log($"[Sim] SELESAI {battlesDone} pertempuran: MENANG {wins} ({wins / n:P0}), KALAH {losses} ({losses / n:P0}), " +
+                string summary = $"[Sim] SELESAI {battlesDone} pertempuran: MENANG {wins} ({wins / n:P0}), KALAH {losses} ({losses / n:P0}), " +
                           $"SERI {draws}. Rata-rata {totalTurns / n:0.0} giliran, pemain hidup {totalPlayerSurvivors / n:0.00}, " +
                           $"musuh hidup {totalEnemySurvivors / n:0.00}. ERROR {errorCount}.\n{report}\n{AbilityStats.BuildReport()}" +
-                          (errorCount > 0 ? $"\nError pertama: {firstError}" : string.Empty));
+                          (errorCount > 0 ? $"\nError pertama: {firstError}" : string.Empty);
+                Debug.Log(summary);
+
+                // Salinan ke file (Logs/SimReport.txt di root proyek) supaya laporan panjang mudah dibaca/diarsipkan.
+                try
+                {
+                    string path = System.IO.Path.Combine(Application.dataPath, "..", "Logs", "SimReport.txt");
+                    System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(path));
+                    System.IO.File.WriteAllText(path, summary);
+                }
+                catch (System.Exception exception)
+                {
+                    Debug.LogWarning($"[Sim] Gagal menulis SimReport.txt: {exception.Message}");
+                }
                 Stop();
                 yield break;
             }

@@ -14,7 +14,16 @@ namespace TurnBasedTactics.Abilities
     {
         [SerializeField, Min(1f)] private float meleeDamageMultiplier = 1.25f;
 
-        public override float GetOutgoingDamageMultiplier(UnitAbilities owner, Unit target, in DamageInfo info) =>
-            info.Type == DamageType.Melee ? meleeDamageMultiplier : 1f;
+        // Hanya dipanggil DamageResolver saat damage benar-benar diterapkan → aman dicatat untuk statistik.
+        public override float GetOutgoingDamageMultiplier(UnitAbilities owner, Unit target, in DamageInfo info)
+        {
+            if (info.Type != DamageType.Melee)
+            {
+                return 1f;
+            }
+
+            AbilityStats.Record(DisplayName);
+            return meleeDamageMultiplier;
+        }
     }
 }

@@ -16,6 +16,7 @@ namespace TurnBasedTactics.Abilities
             if (bonusItem != null && bonusCount > 0)
             {
                 owner.Unit.Inventory.AddCharges(bonusItem, bonusCount);
+                AbilityStats.Record(DisplayName);
             }
         }
 

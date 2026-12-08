@@ -359,7 +359,7 @@ namespace TurnBasedTactics.Abilities
                 return false;
             }
 
-            if (definition.MindControl && unit.IsDeployable)
+            if ((definition.MindControl || definition.IsMental) && unit.IsDeployable) // turret/decoy tidak punya mental
             {
                 return false;
             }

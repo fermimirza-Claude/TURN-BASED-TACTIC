@@ -63,7 +63,7 @@ namespace TurnBasedTactics.EditorTools
         [MenuItem("Tools/Turn Based Tactics/Setup Tahap 10 (Kelas & Skill)")]
         private static void BuildFromMenu() => Build();
 
-        [MenuItem("Tools/Turn Based Tactics/Simulasi Kelas Acak (30 pertempuran)")]
+        [MenuItem("Tools/Turn Based Tactics/Simulasi Kelas Acak (40 pertempuran)")]
         private static void RunClassSimulation()
         {
             if (EditorApplication.isPlaying)
@@ -78,7 +78,7 @@ namespace TurnBasedTactics.EditorTools
             }
 
             EditorSceneManager.OpenScene(Stage1SceneSetup.ScenePath, OpenSceneMode.Single);
-            EditorPrefs.SetInt(AutoBattleSimulator.RequestKey, 30);
+            EditorPrefs.SetInt(AutoBattleSimulator.RequestKey, 40);
             EditorApplication.EnterPlaymode();
         }
 
@@ -227,7 +227,7 @@ namespace TurnBasedTactics.EditorTools
                     s.Ref("statusToOpponents", intimidated);
                     s.Float("statusChance", 1f);
                     s.Bool("lobProjectile", false);
-                    s.Color("color", new Color(0.9f, 0.6f, 0.3f, 0.5f));
+                    s.Color("vfxColor", new Color(0.9f, 0.6f, 0.3f, 0.5f));
                 });
             var bash = Active<MeleeAbility>("AB_Bash", "Bash", "BASH", "Pukulan 50 + Pingsan (-3 AP).", new Color(0.7f, 0.4f, 0.25f),
                 1, 2, AbilityTargeting.EnemyUnit, 1.5f, 0f, false, true, s =>
@@ -322,7 +322,7 @@ namespace TurnBasedTactics.EditorTools
                     s.Enum("secondaryHazard", (int)HazardType.Acid);
                     s.Int("hazardRounds", 2);
                     s.Bool("lobProjectile", true);
-                    s.Color("color", new Color(1f, 0.45f, 0.1f, 0.6f));
+                    s.Color("vfxColor", new Color(1f, 0.45f, 0.1f, 0.6f));
                 });
             var immunityAb = Active<SelfBuffAbility>("AB_HazardImmunity", "Hazard Immunity", "KEBAL\nHAZARD", "Kebal api/asam/racun 2 giliran + bersihkan efeknya.",
                 new Color(0.3f, 0.95f, 0.65f), 1, 3, AbilityTargeting.Self, 0f, 0f, false, false, s =>
@@ -374,7 +374,7 @@ namespace TurnBasedTactics.EditorTools
                     s.Bool("ignoreArmor", true);
                     s.Float("limbDamageFraction", 0f);
                     s.Bool("lobProjectile", false);
-                    s.Color("color", new Color(0.75f, 0.35f, 1f, 0.6f));
+                    s.Color("vfxColor", new Color(0.75f, 0.35f, 1f, 0.6f));
                 });
             var controlAb = Active<TargetUnitAbility>("AB_MindControl", "Mind Control", "MIND\nCTRL", "Kendalikan musuh sampai awal giliranmu berikut.",
                 new Color(0.85f, 0.3f, 0.95f), 3, 5, AbilityTargeting.EnemyUnit, 8f, 0f, true, true, s =>
@@ -425,12 +425,50 @@ namespace TurnBasedTactics.EditorTools
                 Soldier("UD_Bastion", "Bastion", 120, pdw, bastion, bodyPlan, 3, standard),
             };
 
+            // Crabman: 3 unit di squad musuh, masing-masing 1 granat + 1 medkit. Unit KELAS musuh tidak membawa granat
+            // (SquadSpawner.enemyClassRemovedItem). Riwayat simulasi pemain (40 pertempuran):
+            //   2 Crabman ≈ 82% | 3 Crabman granat+medkit = 63% | granat saja = 80% | medkit saja = 88%.
+            UnitDefinition crabmanDefinition = AssetDatabase.LoadAssetAtPath<UnitDefinition>(Stage2SceneSetup.EnemyDefinitionPath);
+            if (crabmanDefinition != null)
+            {
+                Props c = new Props(crabmanDefinition);
+                SerializedProperty crabItems = c.Property("startingItems");
+                crabItems.arraySize = 2;
+                crabItems.GetArrayElementAtIndex(0).FindPropertyRelative("item").objectReferenceValue = grenade;
+                crabItems.GetArrayElementAtIndex(0).FindPropertyRelative("count").intValue = 1;
+                crabItems.GetArrayElementAtIndex(1).FindPropertyRelative("item").objectReferenceValue = medkit;
+                crabItems.GetArrayElementAtIndex(1).FindPropertyRelative("count").intValue = 1;
+                c.Apply(crabmanDefinition);
+            }
+
             AssetDatabase.SaveAssets();
+
+            // Simpan PATH sebelum membuka scene (lihat catatan OpenScene di bawah).
+            string[] poolPaths = new string[pool.Length];
+            for (int i = 0; i < pool.Length; i++)
+            {
+                poolPaths[i] = AssetDatabase.GetAssetPath(pool[i]);
+            }
+
+            string burnPath = AssetDatabase.GetAssetPath(burn);
+            string grenadeItemPath = AssetDatabase.GetAssetPath(grenade);
+            string acidPath = AssetDatabase.GetAssetPath(acid);
             UnitDefinition crabman = AssetDatabase.LoadAssetAtPath<UnitDefinition>(Stage2SceneSetup.EnemyDefinitionPath);
 
             // ---------------- Scene ----------------
             Stage7SceneSetup.Build(); // HUD bersih (tombol item, panel), lalu AbilityBarView ditempel di bawah.
             Scene scene = EditorSceneManager.OpenScene(Stage1SceneSetup.ScenePath, OpenSceneMode.Single);
+
+            // OpenScene(Single) membongkar asset yang tidak dirujuk scene → referensi C# lama bisa jadi "null palsu".
+            // Muat ulang dari path supaya yang ditulis ke komponen scene adalah objek asset yang valid.
+            for (int i = 0; i < pool.Length; i++)
+            {
+                pool[i] = AssetDatabase.LoadAssetAtPath<UnitDefinition>(poolPaths[i]);
+            }
+
+            burn = AssetDatabase.LoadAssetAtPath<StatusEffectDefinition>(burnPath);
+            acid = AssetDatabase.LoadAssetAtPath<StatusEffectDefinition>(acidPath);
+            crabman = AssetDatabase.LoadAssetAtPath<UnitDefinition>(Stage2SceneSetup.EnemyDefinitionPath);
             CameraController cameraController = null;
             GameObject canvas = null;
             string[] systemNames = { "AbilitySystem", "HazardSystem", "CombatVfx", "AbilityActionSystem", "SquadSpawner" };
@@ -492,8 +530,9 @@ namespace TurnBasedTactics.EditorTools
 
             spawner.FindProperty("enemyBaseUnit").objectReferenceValue = crabman;
             spawner.FindProperty("playerSquadSize").intValue = 4;
-            spawner.FindProperty("enemyBaseCount").intValue = 2;
+            spawner.FindProperty("enemyBaseCount").intValue = 3;
             spawner.FindProperty("enemyClassCount").intValue = 2;
+            spawner.FindProperty("enemyClassRemovedItem").objectReferenceValue = AssetDatabase.LoadAssetAtPath<ItemDefinition>(grenadeItemPath);
             spawner.ApplyModifiedPropertiesWithoutUndo();
 
             if (canvas != null)

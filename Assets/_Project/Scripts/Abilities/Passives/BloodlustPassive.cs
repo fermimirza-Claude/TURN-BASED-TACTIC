@@ -26,7 +26,16 @@ namespace TurnBasedTactics.Abilities
             return 1f + HpLost(unit) * damagePerHpLost + broken * damagePerBrokenLimb;
         }
 
-        public override float GetOutgoingDamageMultiplier(UnitAbilities owner, Unit target, in DamageInfo info) => DamageMultiplier(owner);
+        public override float GetOutgoingDamageMultiplier(UnitAbilities owner, Unit target, in DamageInfo info)
+        {
+            float multiplier = DamageMultiplier(owner);
+            if (multiplier > 1.01f)
+            {
+                AbilityStats.Record(DisplayName);
+            }
+
+            return multiplier;
+        }
 
         public override float GetMoveCostMultiplier(UnitAbilities owner) => 1f / (1f + HpLost(owner.Unit) * movePerHpLost);
 

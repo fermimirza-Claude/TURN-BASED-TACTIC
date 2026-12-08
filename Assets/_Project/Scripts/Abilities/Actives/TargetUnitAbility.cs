@@ -142,7 +142,7 @@ namespace TurnBasedTactics.Abilities
 
                     int broken = ally.Limbs != null ? ally.Limbs.DisabledPartCount : 0;
                     int missing = ally.MaxHitPoints - ally.HitPoints;
-                    float value = broken * 25f + Mathf.Min(missing, healAmount) * 0.5f;
+                    float value = broken * 30f + Mathf.Min(missing, healAmount);
                     if (value > best)
                     {
                         best = value;

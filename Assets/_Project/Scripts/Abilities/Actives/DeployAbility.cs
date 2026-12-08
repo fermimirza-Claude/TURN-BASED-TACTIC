@@ -38,7 +38,7 @@ namespace TurnBasedTactics.Abilities
         [Tooltip("Maksimum objek jenis ini yang aktif bersamaan per pemakai.")]
         [SerializeField, Min(1)] private int maxActive = 1;
 
-        [SerializeField] private Color color = new Color(0.4f, 0.9f, 1f, 0.6f);
+        [SerializeField] private Color vfxColor = new Color(0.4f, 0.9f, 1f, 0.6f);
 
         private static Material shieldMaterial;
 
@@ -128,7 +128,7 @@ namespace TurnBasedTactics.Abilities
                 AbilityUtil.Face(user, world);
                 if (CombatVfx.Instance != null)
                 {
-                    yield return CombatVfx.Instance.BurstRoutine(world * 0.5f + user.transform.position * 0.5f, 1.2f, color, 0.35f);
+                    yield return CombatVfx.Instance.BurstRoutine(world * 0.5f + user.transform.position * 0.5f, 1.2f, vfxColor, 0.35f);
                 }
 
                 context.Summary = $"{user.name}: {DisplayName} dipasang (Full Cover bergerak)";
@@ -137,7 +137,7 @@ namespace TurnBasedTactics.Abilities
 
             if (CombatVfx.Instance != null)
             {
-                yield return CombatVfx.Instance.LobRoutine(user.transform.position + Vector3.up * 0.4f, world + Vector3.up * 0.3f, 1.5f, 0.35f, color);
+                yield return CombatVfx.Instance.LobRoutine(user.transform.position + Vector3.up * 0.4f, world + Vector3.up * 0.3f, 1.5f, 0.35f, vfxColor);
             }
 
             if (!AbilityUtil.IsFreeTile(tile))

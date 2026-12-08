@@ -27,7 +27,7 @@ namespace TurnBasedTactics.Abilities
         [SerializeField, Range(0, 3)] private int knockbackTiles;
 
         [SerializeField] private bool cancelsOverwatch;
-        [SerializeField] private Color color = new Color(1f, 0.85f, 0.3f, 0.7f);
+        [SerializeField] private Color vfxColor = new Color(1f, 0.85f, 0.3f, 0.7f);
 
         public override string DescribePreview(Unit user, GridPosition tile)
         {
@@ -72,7 +72,7 @@ namespace TurnBasedTactics.Abilities
 
             if (CombatVfx.Instance != null)
             {
-                CombatVfx.Instance.Burst(target.transform.position, 0.9f, color, 0.3f);
+                CombatVfx.Instance.Burst(target.transform.position, 0.9f, vfxColor, 0.3f);
             }
 
             yield return Slide(user.transform, lunge, start, 0.12f);

@@ -58,7 +58,7 @@ namespace TurnBasedTactics.Abilities
         [Tooltip("Animasi proyektil melengkung dari pemakai ke sasaran.")]
         [SerializeField] private bool lobProjectile = true;
 
-        [SerializeField] private Color color = new Color(1f, 0.5f, 0.15f, 0.7f);
+        [SerializeField] private Color vfxColor = new Color(1f, 0.5f, 0.15f, 0.7f);
 
         private static readonly List<Unit> hitBuffer = new List<Unit>(8);
         private static readonly List<GridPosition> tileBuffer = new List<GridPosition>(32);
@@ -130,12 +130,12 @@ namespace TurnBasedTactics.Abilities
             if (lobProjectile && !IsSelfCentered && CombatVfx.Instance != null)
             {
                 yield return CombatVfx.Instance.LobRoutine(user.transform.position + Vector3.up * 0.5f, centerWorld + Vector3.up * 0.2f,
-                    3f, 0.6f, color);
+                    3f, 0.6f, vfxColor);
             }
 
             if (CombatVfx.Instance != null)
             {
-                CombatVfx.Instance.Burst(centerWorld + Vector3.up * 0.5f, radiusMeters, color, 0.5f);
+                CombatVfx.Instance.Burst(centerWorld + Vector3.up * 0.5f, radiusMeters, vfxColor, 0.5f);
             }
 
             int destroyed = destroyCoverRadiusTiles > 0f ? DestroyCover(centerWorld, destroyCoverRadiusTiles * grid.CellSize) : 0;

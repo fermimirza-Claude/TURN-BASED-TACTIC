@@ -11,6 +11,7 @@ namespace TurnBasedTactics.Abilities
     /// Membuat squad acak saat pertempuran dimulai:
     ///   - Pemain: 'playerSquadSize' kelas BERBEDA dari pool 10 kelas, di baris z 0..2.
     ///   - Musuh : 'enemyBaseCount' unit dasar (Crabman) + 'enemyClassCount' kelas acak (berbeda), di baris z 7..9.
+    ///   Unit kelas musuh bisa dikurangi satu item ('enemyClassRemovedItem') sebagai knob balancing.
     /// Tile dipilih acak dari tile walkable di baris tersebut; tile yang sudah dipakai dicatat sendiri karena
     /// unit baru mendaftar ke LevelGrid di Start (frame yang sama, tapi setelah spawner selesai).
     ///
@@ -35,6 +36,9 @@ namespace TurnBasedTactics.Abilities
         [SerializeField, Range(1, 6)] private int playerSquadSize = 4;
         [SerializeField, Range(0, 6)] private int enemyBaseCount = 2;
         [SerializeField, Range(0, 6)] private int enemyClassCount = 2;
+
+        [Tooltip("Knob balancing: item yang dikurangi 1 dari unit KELAS di pihak musuh (mis. granat). Kosong = tidak ada.")]
+        [SerializeField] private ItemDefinition enemyClassRemovedItem;
 
         [Tooltip("Baris z (inklusif) untuk penempatan pemain dan musuh.")]
         [SerializeField] private Vector2Int playerRows = new Vector2Int(0, 2);
@@ -94,7 +98,12 @@ namespace TurnBasedTactics.Abilities
             for (int i = 0; i < indices.Count; i++)
             {
                 UnitDefinition definition = classPool[indices[i]];
-                Spawn(definition, true, enemyRows, $"{ShortName(definition)}_E{++enemyNumber}");
+                Unit unit = Spawn(definition, true, enemyRows, $"{ShortName(definition)}_E{++enemyNumber}");
+                if (unit != null && enemyClassRemovedItem != null)
+                {
+                    unit.Inventory.TryConsume(enemyClassRemovedItem);
+                }
+
                 composition.Append(", ").Append(ShortName(definition));
             }
 
@@ -132,12 +141,12 @@ namespace TurnBasedTactics.Abilities
             indices.RemoveRange(count, indices.Count - count);
         }
 
-        private void Spawn(UnitDefinition definition, bool enemy, Vector2Int rows, string unitName)
+        private Unit Spawn(UnitDefinition definition, bool enemy, Vector2Int rows, string unitName)
         {
             if (!TryPickTile(rows, out GridPosition tile))
             {
                 Debug.LogWarning($"[Squad] Tidak ada tile kosong untuk {unitName}.", this);
-                return;
+                return null;
             }
 
             usedTiles.Add(tile);
@@ -145,6 +154,7 @@ namespace TurnBasedTactics.Abilities
 
             // Hadap ke arah lawan supaya kamera & LoS awal masuk akal.
             unit.transform.rotation = Quaternion.LookRotation(enemy ? Vector3.back : Vector3.forward);
+            return unit;
         }
 
         private bool TryPickTile(Vector2Int rows, out GridPosition tile)

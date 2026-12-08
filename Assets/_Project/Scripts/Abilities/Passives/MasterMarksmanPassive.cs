@@ -17,8 +17,16 @@ namespace TurnBasedTactics.Abilities
 
         public override float GetSpreadMultiplier(UnitAbilities owner) => owner.MovedThisTurn ? 1f : stationarySpreadMultiplier;
 
-        public override float GetOutgoingDamageMultiplier(UnitAbilities owner, Unit target, in DamageInfo info) =>
-            !owner.MovedThisTurn && info.Type == DamageType.Ballistic ? stationaryDamageMultiplier : 1f;
+        public override float GetOutgoingDamageMultiplier(UnitAbilities owner, Unit target, in DamageInfo info)
+        {
+            if (owner.MovedThisTurn || info.Type != DamageType.Ballistic)
+            {
+                return 1f;
+            }
+
+            AbilityStats.Record(DisplayName);
+            return stationaryDamageMultiplier;
+        }
 
         public override string GetStatusText(UnitAbilities owner) => owner.MovedThisTurn ? string.Empty : "Diam: akurasi+crit";
     }
