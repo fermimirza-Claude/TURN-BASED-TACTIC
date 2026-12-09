@@ -32,6 +32,9 @@ namespace TurnBasedTactics.UI
         private RectTransform actionBar;
         private RectTransform itemBar;
         private RectTransform abilityBar;
+        private RectTransform passivePlate;
+        private float lastAbilityWidth = -1f;
+        private float lastPlateWidth = -1f;
         private bool lastActionVisible;
         private bool lastAbilityVisible;
         private bool lastItemVisible;
@@ -59,6 +62,16 @@ namespace TurnBasedTactics.UI
             bool actionVisible = actionBar != null && actionBar.gameObject.activeInHierarchy;
             bool abilityVisible = abilityBar != null && abilityBar.gameObject.activeInHierarchy;
             bool itemVisible = itemBar != null && itemBar.gameObject.activeInHierarchy;
+            // Polesan akhir: bar skill menyempit/melebar mengikuti jumlah tombol → dock ikut dipas ulang.
+            float abilityWidth = abilityBar != null ? abilityBar.rect.width : 0f;
+            float plateWidth = passivePlate != null && passivePlate.gameObject.activeInHierarchy ? passivePlate.rect.width : 0f;
+            if (!Mathf.Approximately(abilityWidth, lastAbilityWidth) || !Mathf.Approximately(plateWidth, lastPlateWidth))
+            {
+                lastAbilityWidth = abilityWidth;
+                lastPlateWidth = plateWidth;
+                dockDirty = true;
+            }
+
             if (dockDirty || actionVisible != lastActionVisible || abilityVisible != lastAbilityVisible || itemVisible != lastItemVisible)
             {
                 lastActionVisible = actionVisible;
@@ -139,6 +152,7 @@ namespace TurnBasedTactics.UI
             actionBar = safeArea.Find("ActionBar") as RectTransform;
             itemBar = safeArea.Find("ItemBar") as RectTransform;
             abilityBar = safeArea.Find("AbilityBar") as RectTransform;
+            passivePlate = abilityBar != null ? abilityBar.Find("PassivePlate") as RectTransform : null;
             if (actionBar == null)
             {
                 return;
@@ -177,10 +191,17 @@ namespace TurnBasedTactics.UI
                 return;
             }
 
-            // Bar skill punya plat pasif di atasnya (±40 unit).
+            // Bar skill punya plat pasif di atasnya: ikut dimasukkan (lebar plat bisa melebihi bar yang menyempit).
             if (lastAbilityVisible)
             {
-                max.y += 40f;
+                if (passivePlate != null && passivePlate.gameObject.activeInHierarchy)
+                {
+                    Include(passivePlate, true, ref min, ref max, ref any);
+                }
+                else
+                {
+                    max.y += 40f;
+                }
             }
 
             Rect area = safeArea.rect;

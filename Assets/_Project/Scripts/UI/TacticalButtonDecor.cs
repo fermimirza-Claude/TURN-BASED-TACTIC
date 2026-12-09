@@ -13,6 +13,10 @@ namespace TurnBasedTactics.UI
     ///   3. memilih ikon & aksen (Cyan aksi standar, Amber serang/End Turn) dari label.
     /// Deteksi perubahan = perbandingan REFERENSI string di LateUpdate (tanpa alokasi, tanpa parsing per frame);
     /// parsing (alokasi kecil) hanya terjadi saat label benar-benar diganti oleh view.
+    ///
+    /// Polesan akhir: biaya AP SELALU tampil sebagai pip seragam di bawah tombol, tidak pernah sebagai teks "N AP"
+    /// (baris "N AP" di posisi mana pun dibuang dari label). Biaya 0 = badge kecil "FREE". View yang tahu biayanya
+    /// (AbilityBarView) memanggil SetApCost() sehingga tidak bergantung pada format teks sama sekali.
     /// </summary>
     [DisallowMultipleComponent]
     public class TacticalButtonDecor : MonoBehaviour
@@ -30,6 +34,24 @@ namespace TurnBasedTactics.UI
         private int pipCount;
         private Color accent = TacticalTheme.Cyan;
         private bool compact;
+        private bool hasCost;              // tombol ini punya biaya AP (pip / FREE ditampilkan)
+        private int forcedCost = -1;       // >= 0: biaya dari SetApCost (mengalahkan parsing teks)
+        private Text freeBadge;
+
+        /// <summary>Biaya AP dari data (bukan teks). -1 = kembali membaca baris "N AP" dari label.</summary>
+        public void SetApCost(int cost)
+        {
+            if (forcedCost == cost)
+            {
+                return;
+            }
+
+            forcedCost = cost;
+            if (label != null)
+            {
+                Process();
+            }
+        }
 
         /// <summary>Pasang pada tombol (idempoten). compact = tombol utilitas kecil (ikon lebih kecil, tanpa pip).</summary>
         public static TacticalButtonDecor Attach(Button button, bool compact = false)
@@ -106,6 +128,24 @@ namespace TurnBasedTactics.UI
                     pips[i].raycastTarget = false;
                     pip.SetActive(false);
                 }
+
+                // Badge "FREE" untuk skill/aksi 0 AP, di posisi yang sama dengan baris pip.
+                GameObject badge = new GameObject("FreeBadge", typeof(RectTransform)) { layer = gameObject.layer };
+                RectTransform br = (RectTransform)badge.transform;
+                br.SetParent(transform, false);
+                br.anchorMin = new Vector2(1f, 0f);
+                br.anchorMax = new Vector2(1f, 0f);
+                br.pivot = new Vector2(1f, 0f);
+                br.anchoredPosition = new Vector2(-10f, 5f);
+                br.sizeDelta = new Vector2(64f, 20f);
+                freeBadge = badge.AddComponent<Text>();
+                freeBadge.font = label.font;
+                freeBadge.fontSize = 16;
+                freeBadge.fontStyle = FontStyle.Bold;
+                freeBadge.alignment = TextAnchor.LowerRight;
+                freeBadge.text = "FREE";
+                freeBadge.raycastTarget = false;
+                badge.SetActive(false);
             }
 
             // Label: kanan ikon sampai tepi kanan; baris pip di bawah disisakan.
@@ -149,35 +189,61 @@ namespace TurnBasedTactics.UI
         {
             string raw = label.text ?? string.Empty;
             pipCount = 0;
+            hasCost = false;
             string main = raw;
             string extra = null;
 
-            int newline = raw.IndexOf('\n');
-            if (newline >= 0)
+            if (raw.IndexOf('\n') >= 0)
             {
-                main = raw.Substring(0, newline);
-                string second = raw.Substring(newline + 1).Trim();
-                if (second.EndsWith(" AP") && int.TryParse(second.Substring(0, second.Length - 3), out int ap))
+                // Pisah per baris: "N AP" → biaya, "CD n" → info kecil, sisanya = nama (digabung satu baris).
+                string[] lines = raw.Split('\n');
+                main = string.Empty;
+                for (int i = 0; i < lines.Length; i++)
                 {
-                    pipCount = Mathf.Clamp(ap, 0, MaxPips);
-                }
-                else
-                {
-                    // Baris kedua bukan biaya AP (mis. "CD 2", "HAZARD", nama preset) → gabungkan bila bagian dari label.
-                    string joined = TacticalTheme.Translate(raw);
-                    if (!ReferenceEquals(joined, raw))
+                    string line = lines[i].Trim();
+                    if (line.Length == 0)
                     {
-                        main = joined;
+                        continue;
                     }
-                    else if (second.StartsWith("CD "))
+
+                    if (line.EndsWith(" AP") && int.TryParse(line.Substring(0, line.Length - 3), out int ap))
                     {
-                        extra = second;
+                        pipCount = Mathf.Clamp(ap, 0, MaxPips);
+                        hasCost = true;
+                    }
+                    else if (line.StartsWith("CD "))
+                    {
+                        extra = line;
                     }
                     else
                     {
-                        main = main + " " + second;
+                        main = main.Length == 0 ? line : main + " " + line;
                     }
                 }
+
+                // Label dua baris yang punya terjemahan utuh (mis. "TEMBAK\nBEBAS") tetap diterjemahkan sebagai satu kesatuan.
+                string joined = TacticalTheme.Translate(main);
+                if (!ReferenceEquals(joined, main))
+                {
+                    main = joined;
+                }
+            }
+            else if (raw.EndsWith(" AP"))
+            {
+                // Satu baris "NAMA N AP" → buang biaya dari nama.
+                int cut = raw.LastIndexOf(' ', raw.Length - 4);
+                if (cut > 0 && int.TryParse(raw.Substring(cut + 1, raw.Length - cut - 4), out int ap))
+                {
+                    pipCount = Mathf.Clamp(ap, 0, MaxPips);
+                    hasCost = true;
+                    main = raw.Substring(0, cut);
+                }
+            }
+
+            if (forcedCost >= 0)
+            {
+                pipCount = Mathf.Clamp(forcedCost, 0, MaxPips);
+                hasCost = true;
             }
 
             main = TacticalTheme.Translate(main.Trim());
@@ -234,6 +300,17 @@ namespace TurnBasedTactics.UI
                 }
 
                 pips[i].color = a;
+            }
+
+            if (freeBadge != null)
+            {
+                bool free = hasCost && pipCount == 0 && !compact;
+                if (freeBadge.gameObject.activeSelf != free)
+                {
+                    freeBadge.gameObject.SetActive(free);
+                }
+
+                freeBadge.color = a;
             }
         }
     }

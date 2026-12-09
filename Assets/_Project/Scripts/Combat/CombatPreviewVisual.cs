@@ -15,6 +15,11 @@ namespace TurnBasedTactics.Combat
     ///     + label "bagian tubuh terlihat | cover musuh".
     /// Jadi pemain bisa menilai posisi SEBELUM bergerak (tap pertama = preview + info, tap kedua = jalan).
     ///
+    /// Polesan akhir: garis LoS TIDAK digambar saat idle/standby/preview gerak (arena tetap bersih). Garis muncul hanya:
+    ///   - saat mode membidik skill/item aktif (AbilityActionSystem / ItemActionSystem targeting) → ke semua musuh yang bisa ditembak;
+    ///   - saat satu musuh disorot (tap di HP, hover mouse di Editor/PC) → hanya ke musuh itu (merah bila tertutup).
+    /// Jumlah musuh yang bisa ditembak tetap dihitung dan dikirim lewat OnShootableCountChanged (teks HUD tidak berubah).
+    ///
     /// Semua objek visual diambil dari ObjectPool (UnityEngine.Pool) dan dikembalikan saat refresh,
     /// jadi tidak ada Instantiate/Destroy berulang. Refresh hanya saat event (seleksi/preview/giliran berubah).
     /// </summary>
@@ -36,6 +41,12 @@ namespace TurnBasedTactics.Combat
                  "Musuh lain tidak diberi garis/label supaya layar HP tidak penuh teks.")]
         [SerializeField] private bool onlyShootableTargets = true;
 
+        [Tooltip("Polesan akhir: sembunyikan garis LoS saat idle; tampilkan hanya saat membidik atau musuh disorot.")]
+        [SerializeField] private bool linesOnlyWhenAiming = true;
+
+        [Tooltip("Hover mouse di atas musuh (Editor/PC) = sorot. Dicek maksimal tiap interval ini, hanya bila mouse bergerak.")]
+        [SerializeField] private float hoverCheckInterval = 0.08f;
+
         /// <summary>Parameter: jumlah musuh yang bisa ditembak dari tile fokus, true bila tile fokus = preview tujuan gerak.</summary>
         public static event System.Action<int, bool> OnShootableCountChanged;
 
@@ -55,6 +66,11 @@ namespace TurnBasedTactics.Combat
         private UnitActionSystem actionSystem;
         private LevelGrid levelGrid;
         private LineOfSightSystem lineOfSight;
+
+        private Unit focusedEnemy;          // musuh yang disorot (tap / hover)
+        private bool targetingActive;       // mode membidik skill/item
+        private Vector3 lastMousePosition;
+        private float nextHoverCheck;
 
         private void Awake()
         {
@@ -88,6 +104,18 @@ namespace TurnBasedTactics.Combat
                 TurnSystem.Instance.OnTurnChanged += HandleTurnChanged;
             }
 
+            if (Abilities.AbilityActionSystem.Instance != null)
+            {
+                Abilities.AbilityActionSystem.Instance.OnTargetingStarted += HandleAbilityTargetingStarted;
+                Abilities.AbilityActionSystem.Instance.OnTargetingEnded += HandleTargetingEnded;
+            }
+
+            if (ItemActionSystem.Instance != null)
+            {
+                ItemActionSystem.Instance.OnTargetingStarted += HandleItemTargetingStarted;
+                ItemActionSystem.Instance.OnTargetingEnded += HandleTargetingEnded;
+            }
+
             Refresh();
         }
 
@@ -106,16 +134,75 @@ namespace TurnBasedTactics.Combat
                 TurnSystem.Instance.OnTurnChanged -= HandleTurnChanged;
             }
 
+            if (Abilities.AbilityActionSystem.Instance != null)
+            {
+                Abilities.AbilityActionSystem.Instance.OnTargetingStarted -= HandleAbilityTargetingStarted;
+                Abilities.AbilityActionSystem.Instance.OnTargetingEnded -= HandleTargetingEnded;
+            }
+
+            if (ItemActionSystem.Instance != null)
+            {
+                ItemActionSystem.Instance.OnTargetingStarted -= HandleItemTargetingStarted;
+                ItemActionSystem.Instance.OnTargetingEnded -= HandleTargetingEnded;
+            }
+
             if (sharedMaterial != null)
             {
                 Destroy(sharedMaterial);
             }
         }
 
-        private void HandleSelectedUnitChanged(Unit unit) => Refresh();
+        private void HandleSelectedUnitChanged(Unit unit) { focusedEnemy = null; Refresh(); }
         private void HandlePreviewTargetChanged(GridPosition? target) => Refresh();
-        private void HandleBusyChanged(bool busy) => Refresh();
-        private void HandleTurnChanged(int turn) => Refresh();
+        private void HandleBusyChanged(bool busy) { if (busy) focusedEnemy = null; Refresh(); }
+        private void HandleTurnChanged(int turn) { focusedEnemy = null; targetingActive = false; Refresh(); }
+        private void HandleAbilityTargetingStarted(Unit user, Abilities.ActiveAbilitySlot slot) { targetingActive = true; Refresh(); }
+        private void HandleItemTargetingStarted(Unit user, Data.ItemDefinition item) { targetingActive = true; Refresh(); }
+        private void HandleTargetingEnded() { targetingActive = false; Refresh(); }
+
+        /// <summary>Sorot satu musuh (null = lepas). Garis LoS hanya ke musuh ini selama tidak dalam mode membidik.</summary>
+        public void SetFocusedEnemy(Unit enemy)
+        {
+            if (focusedEnemy == enemy)
+            {
+                return;
+            }
+
+            focusedEnemy = enemy;
+            Refresh();
+        }
+
+        private void Update()
+        {
+            // Hover hanya relevan di Editor/PC (HP tidak punya hover). Raycast hanya bila mouse bergerak dan
+            // paling sering tiap hoverCheckInterval, jadi tidak ada raycast per frame saat diam.
+            if (!linesOnlyWhenAiming || !Input.mousePresent || Input.touchCount > 0 || Time.unscaledTime < nextHoverCheck)
+            {
+                return;
+            }
+
+            Vector3 mouse = Input.mousePosition;
+            if ((mouse - lastMousePosition).sqrMagnitude < 4f)
+            {
+                return;
+            }
+
+            lastMousePosition = mouse;
+            nextHoverCheck = Time.unscaledTime + hoverCheckInterval;
+            if (actionSystem.SelectedUnit == null || actionSystem.IsBusy)
+            {
+                return;
+            }
+
+            Unit hovered = null;
+            if (!InputHandling.ScreenInputBlocker.IsOverUI(mouse) && actionSystem.TryGetUnitAtScreen(mouse, out Unit unit) &&
+                unit.IsEnemy && !unit.IsHiddenFromPlayer)
+            {
+                hovered = unit;
+            }
+
+            SetFocusedEnemy(hovered);
+        }
 
         // ------------------------------------------------------------------
         // Refresh
@@ -172,6 +259,7 @@ namespace TurnBasedTactics.Combat
         /// <summary>Gambar garis LoS; mengembalikan jumlah musuh yang bisa ditembak dari 'fromTile'.</summary>
         private int ShowLineOfSight(GridPosition fromTile, Unit shooter)
         {
+            bool drawAll = !linesOnlyWhenAiming || targetingActive;
             IReadOnlyList<Unit> units = Unit.AllUnits;
             Vector3 eye = lineOfSight.GetEyePosition(fromTile);
             float maxRange = shooter != null && shooter.Weapon != null ? shooter.Weapon.MaxRange : float.MaxValue;
@@ -187,13 +275,16 @@ namespace TurnBasedTactics.Combat
 
                 VisibilityResult result = lineOfSight.Evaluate(fromTile, enemy);
                 bool inRange = Vector3.Distance(eye, enemy.transform.position) <= maxRange;
-                if (result.HasLineOfSight && inRange)
+                bool canShoot = result.HasLineOfSight && inRange;
+                if (canShoot)
                 {
                     shootable++;
                 }
-                else if (onlyShootableTargets)
+
+                bool focused = enemy == focusedEnemy;
+                if (!focused && (!drawAll || (onlyShootableTargets && !canShoot)))
                 {
-                    continue;
+                    continue; // idle: tidak ada garis; membidik: hanya target yang bisa ditembak
                 }
 
                 Color color = result.IsFullyVisible ? fullyVisibleColor
@@ -256,6 +347,7 @@ namespace TurnBasedTactics.Combat
             }
 
             GridPosition from = actionSystem.PreviewTarget ?? selected.GridPosition;
+            SetFocusedEnemy(enemy);
             VisibilityResult result = lineOfSight.Evaluate(from, enemy);
             CoverType myCover = CoverSystem.GetCoverAgainst(levelGrid, from, lineOfSight.GetEyePosition(enemy.GridPosition));
             Debug.Log($"[LoS] Dari {from} ke '{enemy.name}' {enemy.GridPosition}: {result.VisiblePoints}/{result.TotalPoints} titik tubuh terlihat, " +

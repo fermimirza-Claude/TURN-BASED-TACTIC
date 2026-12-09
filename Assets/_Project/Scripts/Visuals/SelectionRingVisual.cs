@@ -32,6 +32,8 @@ namespace TurnBasedTactics.Visuals
         [Tooltip("Jarak pivot unit ke kaki (pivot unit di tengah badan, 1 m di atas lantai).")]
         [SerializeField] private float pivotToFeet = 1f;
 
+        [Tooltip("Polesan akhir: pengali HDR warna cincin (> 1 = tertangkap Bloom, cincin terlihat menyala).")]
+        [SerializeField, Range(1f, 4f)] private float glowIntensity = 1.8f;
         [SerializeField, Range(0f, 0.2f)] private float pulseAmount = 0.06f;
         [SerializeField, Range(0.5f, 10f)] private float pulseSpeed = 4f;
 
@@ -185,6 +187,9 @@ namespace TurnBasedTactics.Visuals
             mesh.RecalculateBounds();
 
             material = new Material(Shader.Find("Sprites/Default")) { name = "SelectionRing (Runtime)" };
+            // Sprites/Default = vertex color × _Color. Vertex color (Color32) terbatas 0..1, jadi intensitas HDR emisi
+            // diberikan lewat _Color (RGB > 1, alpha tetap 1) → nilai piksel > threshold Bloom (1.0).
+            material.color = new Color(glowIntensity, glowIntensity, glowIntensity, 1f);
 
             GameObject go = new GameObject("SelectionRing");
             go.AddComponent<MeshFilter>().sharedMesh = mesh;

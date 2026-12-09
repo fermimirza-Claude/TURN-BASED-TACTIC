@@ -15,6 +15,9 @@ namespace TurnBasedTactics.UI
     /// - Dibangun saat runtime (tidak bergantung pada urutan setup Canvas) di bawah "SafeArea" canvas HUD.
     /// - Tombol di-POOL: dibuat sekali (maxButtons), lalu hanya diisi ulang saat unit/AP/cooldown berubah.
     /// - Bila skill lebih banyak dari lebar bar, bar jadi ScrollRect horizontal (geser jempol).
+    /// - Polesan akhir: tombol disusun HorizontalLayoutGroup (rata kanan) dan LEBAR BAR mengikuti jumlah tombol aktif
+    ///   (maks. barSize.x), sehingga dock kanan bawah (BattleHudThemer) tidak menyisakan ruang kosong di kiri.
+    ///   Biaya AP tidak ditulis di label; dikirim ke TacticalButtonDecor.SetApCost → pip seragam / badge FREE.
     /// - Panel passive kecil di bawah tombol menunjukkan nama passive kelas.
     /// - Mode sasaran skill: bar & HUD utama disembunyikan, muncul teks preview + PAKAI (kanan) / BATAL (kiri),
     ///   posisi sama dengan mode item/bidik supaya memori otot jempol konsisten.
@@ -47,6 +50,7 @@ namespace TurnBasedTactics.UI
             public Button button;
             public Image image;
             public Text label;
+            public TacticalButtonDecor decor;
         }
 
         private readonly List<SkillButton> buttons = new List<SkillButton>(8);
@@ -241,7 +245,7 @@ namespace TurnBasedTactics.UI
                 shownSlots.Add(abilities.Actives[i]);
             }
 
-            float x = 0f;
+            int shown = 0;
             for (int i = 0; i < buttons.Count; i++)
             {
                 SkillButton b = buttons[i];
@@ -260,19 +264,31 @@ namespace TurnBasedTactics.UI
                 b.image.color = TacticalTheme.PanelColor;
                 b.button.interactable = usable;
 
-                // Baris 1: label pendek; baris 2: biaya AP atau sisa cooldown.
-                string second = slot.Cooldown > 0 ? $"CD {slot.Cooldown}" : $"{abilities.GetCost(slot)} AP";
-                b.label.text = $"{def.ButtonLabel}\n{second}";
-                ((RectTransform)b.root.transform).anchoredPosition = new Vector2(x, 0f);
-                x += buttonSize.x + buttonGap;
+                // Label = nama saja (+ "CD n" bila cooldown). Biaya AP → pip/FREE lewat decor, bukan teks.
+                if (b.decor == null)
+                {
+                    b.decor = b.root.GetComponent<TacticalButtonDecor>();
+                    buttons[i] = b;
+                }
+
+                if (b.decor != null)
+                {
+                    b.decor.SetApCost(abilities.GetCost(slot));
+                }
+
+                b.label.text = slot.Cooldown > 0 ? $"{def.ButtonLabel}\nCD {slot.Cooldown}" : def.ButtonLabel;
+                shown++;
             }
 
-            // Konten melebar sesuai jumlah tombol; rata kanan bila muat, bisa digeser bila tidak.
-            float contentWidth = Mathf.Max(0f, x - buttonGap);
+            // Lebar konten = jumlah tombol aktif (HorizontalLayoutGroup menyusun posisinya). Bar ikut menyempit
+            // (anchor kanan) agar dock tidak punya ruang kosong; bila lebih lebar dari barSize.x → bisa digeser.
+            float contentWidth = shown > 0 ? shown * buttonSize.x + (shown - 1) * buttonGap : 0f;
             content.sizeDelta = new Vector2(contentWidth, buttonSize.y);
             bool overflow = contentWidth > barSize.x;
             scroll.horizontal = overflow;
-            content.anchoredPosition = overflow ? content.anchoredPosition : new Vector2(barSize.x - contentWidth, 0f);
+            float barWidth = Mathf.Min(contentWidth, barSize.x);
+            barRoot.sizeDelta = new Vector2(barWidth, barSize.y);
+            content.anchoredPosition = overflow ? content.anchoredPosition : Vector2.zero;
 
             passiveText.text = BuildPassiveLine(abilities);
             passivePlate.SetActive(passiveText.text.Length > 0);
@@ -398,6 +414,15 @@ namespace TurnBasedTactics.UI
             scroll.horizontal = false;
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.inertia = true;
+
+            // Susunan tombol otomatis (hanya dihitung ulang saat anak aktif/nonaktif berubah, bukan per frame).
+            HorizontalLayoutGroup row = content.gameObject.AddComponent<HorizontalLayoutGroup>();
+            row.spacing = buttonGap;
+            row.childAlignment = TextAnchor.MiddleRight;
+            row.childControlWidth = false;
+            row.childControlHeight = false;
+            row.childForceExpandWidth = false;
+            row.childForceExpandHeight = false;
 
             for (int i = 0; i < maxButtons; i++)
             {

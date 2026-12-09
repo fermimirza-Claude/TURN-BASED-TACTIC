@@ -394,6 +394,13 @@ namespace TurnBasedTactics.Actions
             return true;
         }
 
+        /// <summary>Unit (hidup) di bawah titik layar — dipakai juga oleh hover LoS (CombatPreviewVisual) di Editor/PC.</summary>
+        public bool TryGetUnitAtScreen(Vector2 screenPosition, out Unit unit)
+        {
+            unit = null;
+            return targetCamera != null && TryGetTappedUnit(screenPosition, out unit);
+        }
+
         private bool TryGetTappedUnit(Vector2 screenPosition, out Unit unit)
         {
             unit = null;

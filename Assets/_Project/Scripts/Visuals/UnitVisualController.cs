@@ -70,6 +70,15 @@ namespace TurnBasedTactics.Visuals
             AttachAccessories();
             RefreshMutations();
 
+            // Polesan akhir: idle breathing prosedural (fase acak per unit). Hanya untuk model FBX (bukan primitive).
+            if (model != null)
+            {
+                IdleBreathing.Setup(gameObject, unit,
+                    FindDeep(model.transform, "Limb_Torso"), FindDeep(model.transform, "Limb_Head"),
+                    FindDeep(model.transform, "Limb_ArmL"), FindDeep(model.transform, "Limb_ArmR"),
+                    sockets[(int)VisualSocket.Head], sockets[(int)VisualSocket.Back], sockets[(int)VisualSocket.Weapon]);
+            }
+
             // Tahap 20: rim light per tim (setelah palet diterapkan, karena palet mengenali material lewat atlasnya).
             UnitRimStyle.Apply(gameObject, unit.IsEnemy);
 
