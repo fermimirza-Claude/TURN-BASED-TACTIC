@@ -22,7 +22,7 @@ namespace TurnBasedTactics.EditorTools
     ///  - Vulkan dulu, fallback OpenGLES3: Vulkan lebih hemat CPU di HP baru, GLES3 untuk HP lama/driver bermasalah.
     ///  - Landscape kiri/kanan saja: HUD dirancang 1920x1080 landscape.
     ///  - minSdk 26 (Android 8): >97% perangkat aktif, Vulkan stabil.
-    ///  - Managed stripping Low: aman untuk reflection ringan (JsonUtility) tanpa link.xml.
+    ///  - Managed stripping Medium + Strip Engine Code; link.xml menjaga Assembly-CSharp utuh (Tahap 19 optimasi ukuran).
     /// </summary>
     public static class Stage19AndroidBuild
     {
@@ -48,7 +48,10 @@ namespace TurnBasedTactics.EditorTools
             PlayerSettings.SetScriptingBackend(android, ScriptingImplementation.IL2CPP);
             PlayerSettings.Android.targetArchitectures = AndroidArchitecture.ARM64;
             PlayerSettings.Android.minSdkVersion = (AndroidSdkVersions)26;
-            PlayerSettings.SetManagedStrippingLevel(android, ManagedStrippingLevel.Low);
+            PlayerSettings.SetManagedStrippingLevel(android, ManagedStrippingLevel.Medium); // + link.xml (Stage19bSizeOptimizer)
+            PlayerSettings.stripEngineCode = true;
+            PlayerSettings.stripUnusedMeshComponents = true;
+            PlayerSettings.SetIl2CppCodeGeneration(android, Il2CppCodeGeneration.OptimizeSize);
 
             PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
             PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { GraphicsDeviceType.Vulkan, GraphicsDeviceType.OpenGLES3 });
