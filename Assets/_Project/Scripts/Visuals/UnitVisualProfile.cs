@@ -73,6 +73,7 @@ namespace TurnBasedTactics.Visuals
         };
 
         public GameObject ModelPrefab => modelPrefab;
+        public GameObject DefaultWeapon => defaultWeapon;
         public bool HideBrokenLimbMesh => hideBrokenLimbMesh;
         public ClassPalette Palette => palette;
         public GameObject[] Helmets => helmets;

@@ -30,7 +30,7 @@ File → Export → FBX:
 Import di Unity (pilih FBX → Inspector):
 - Model: Scale Factor 1, **Convert Units** dicentang, Read/Write **mati** (hemat RAM), Mesh Compression Medium
 - Rig: **Humanoid** untuk prajurit (agar animasi Mixamo bisa di-retarget), **Generic** untuk alien/boss
-- Materials: **None** (material palet dipasang manual, satu untuk semua)
+- Materials: beri material Blender nama **`M_Palette`**. `Setup Tahap 17c` me-remap nama itu ke `Art/Models/M_Palette_Model.mat` (TBT/Toon + atlas), jadi semua model berbagi satu material
 
 ## 3. Penamaan wajib (dibaca kode)
 
@@ -129,3 +129,35 @@ Cover/barel yang bisa hancur: buat juga varian rusak `_Broken`.
 5. Jumlah tris di bawah budget (Overlay → Statistics).
 6. Ekspor dengan preset di bagian 2, lalu taruh FBX di `Assets/_Project/Art/Models/<Kategori>/`.
 7. Di Unity: isi `Model Prefab` di `VP_Humanoid` / `VP_Alien`, lalu ganti prefab placeholder `HLM_*`, `BPK_*`, `WPN_*`, `MUT_*` dengan model kamu (tetap pakai nama yang sama agar referensi tidak putus).
+
+## 9. Aset prototipe (Tahap 17c) dan alur cepat
+
+Tiga model contoh dibuat oleh skrip, bukan manual: `Tools/Blender/tbt_prototype_assets.py` (salinannya ada di `<Proyek Unity>/Blender/`).
+
+| Aset | Isi | Tris |
+|---|---|---|
+| `SK_Soldier_Base` | 5 mesh `Limb_*` + 4 `Socket_*`, kaki di origin, menghadap -Y | 1.056 |
+| `WPN_AssaultRifle` | origin di pegangan, laras ke -Y | 352 |
+| `SK_Crabman` | pose siaga: capit terangkat, 4 kaki, mata menyala (kolom 6) | 1.188 |
+
+Jalankan ulang (tidak menyentuh file .blend yang sedang terbuka):
+
+```
+blender --background --factory-startup --python tbt_prototype_assets.py -- "<Proyek>/Assets/_Project/Art/Models" "<Proyek>/Blender/TBT_Prototype.blend"
+```
+
+Lalu buka `Blender/TBT_Prototype.blend` untuk melihat atau memodifikasi. Kalau kamu memodelkan versi final, cukup ekspor ulang dengan nama file yang sama: Unity mengimpor ulang, dan profil tetap menunjuk ke FBX itu.
+
+### Checklist ekspor FBX (ringkas)
+1. Scene: Metric, Unit Scale 1.0. Karakter menghadap **-Y**, kaki di z = 0. Kiri karakter = **+X** Blender.
+2. Ctrl+A → All Transforms pada semua mesh (empty socket boleh punya lokasi, rotasi harus 0).
+3. Hierarki: satu Empty root (nama = nama file), anak: `Limb_Head/Torso/ArmL/ArmR/Legs` + `Socket_Head/Back/Weapon/Legs`. Socket jangan di-parent ke mesh lengan (kode yang menyembunyikan senjata saat lengan kanan hancur).
+4. Material satu saja: `M_Palette`. UV tiap bagian dipadatkan ke tengah sel kolom warna di baris 0 atlas.
+5. Export FBX: Selected Objects, Object Types **Empty + Mesh** (+ Armature bila ada rig), Apply Scalings **FBX Units Scale**, Forward **-Z**, Up **Y**, **Apply Transform** dicentang, Apply Modifiers dicentang, Smoothing Face, Add Leaf Bones mati, Bake Animation mati.
+6. Simpan ke `Assets/_Project/Art/Models/`. Jalankan **Tools > Turn Based Tactics > Setup Tahap 17c (Model Prototipe)** untuk import setting, remap material, dan pemasangan ke `VP_Humanoid` / `VP_Alien`.
+
+### Uji socket di scene pertempuran
+Menu **Uji Visual (Rekrut Acak)**, klik area game, lalu:
+- **M**: tampilkan penanda sumbu di semua socket semua unit. Merah = +X (kanan), hijau = +Y (atas), **biru = +Z (depan)**. Kalau biru tidak searah dada/laras, rotasi socket di Blender salah.
+- **H / J / K** (unit terpilih): ganti helm / ransel / senjata ke pilihan berikutnya di profil. Console mencatat prefab yang dipasang.
+- Untuk melihat dekat: Pause, tab Scene, cari unit di Hierarchy, double-click.

@@ -628,3 +628,39 @@ Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit
 - Mesh vertex-color per blok vs 1 quad/tile: 48×48 = 2304 tile → 9 mesh, 9 draw call, update parsial. Pooling quad akan ~2304 GameObject.
 - Fog dihitung per event, bukan per frame: O(unit × r²) ≈ 6 × 450 sel — murah di HP kelas menengah.
 - Cover masih primitive Cube + collider; nanti ganti prefab Blender via `BiomeThemeDefinition` (static batching disarankan).
+
+---
+
+# Tahap 17b — Migrasi URP, Toon Shader, Post-Processing Android
+
+## Setup (otomatis)
+1. `UrpInstaller` memasang paket **URP** (versi rekomendasi Editor; di proyek ini 17.6.0) lalu menyalakan define `TBT_URP` (Standalone + Android).
+2. `Stage17bUrpSetup` (menu **Setup Tahap 17b (URP Toon)**, otomatis sekali) membuat `Assets/_Project/Settings/URP/`:
+   - `TBT_URP_Renderer` (Forward) + `TBT_URP_Mobile` (HDR R11G11B10, MSAA off, render scale 1, SRP Batcher on, shadow 1024 / 40 m / 1 cascade / hard, additional lights off, depth & opaque texture off).
+   - `TBT_PostFX` (Volume Profile): Tonemapping **ACES**, Bloom (threshold 1.1, intensitas 0.35, quarter-res, HQ filtering off), Color Adjustments (exposure +0.15, saturasi +12), Vignette 0.18.
+   - Semua material Standard di `Assets/_Project` → **TBT/Toon** (warna, tekstur, tiling/offset ikut). Partikel → URP Particles/Unlit. Material `Sprites/Default` (grid, fog, garis, reticle) tetap: sudah jalan di URP.
+   - Global Volume + post-processing kamera di Battle_Test & Geoscape. TBT/Toon masuk Always Included Shaders.
+3. `RenderShaders` (Visuals) memilih shader untuk material yang dibuat lewat kode: TBT/Toon → URP/Lit → Standard.
+
+## TBT/Toon (`Assets/_Project/Shaders/TBT_Toon.shader`)
+- Cel 2 atau 3 tingkat (`_Steps`), tepi lembut `_StepSoftness`, warna bayangan `_ShadowTint`, rim light, ambient SH.
+- `_MinLight` (0.32): lantai cahaya agar unit tetap terbaca di peta malam (ditambahkan setelah uji: tanpa ini unit hampir hitam).
+- Vertex color opsional (`Use Vertex Color`), fog Unity (Tahap 18), shadow caster + depth pass, SRP Batcher compatible, GPU instancing.
+
+## Uji
+- Menu **Uji Peta - Biome & Waktu Berikutnya**: tiap klik memainkan kombinasi berikutnya dari 12 (4 biome × siang/senja/malam).
+- Hasil: 0 material pink (battle, Geoscape, cover hancur, ledakan), Haven siang / Wasteland senja / Sarang Alien malam terbaca, 0 error.
+
+## Trade-off Android
+- Forward (bukan Forward+/Deferred): cuma 1 cahaya; lebih murah di GPU tile-based.
+- Bloom quarter-res + ACES ≈ 2 pass fullscreen kecil. Kalau HP kelas bawah drop FPS, matikan Bloom dulu, ACES tetap.
+- Hard shadow 1 cascade: cocok dengan gaya toon dan paling murah.
+
+---
+
+# Tahap 17c — Aset Prototipe Blender + Uji Socket
+
+- `Tools/Blender/tbt_prototype_assets.py` membuat `SK_Soldier_Base`, `WPN_AssaultRifle`, `SK_Crabman` (low-poly chunky, UV ke atlas palet) dan mengekspor FBX ke `Art/Models`. Dijalankan di proses Blender terpisah (`--background --factory-startup`).
+- Menu **Setup Tahap 17c (Model Prototipe)**: import setting FBX, remap material `M_Palette` → `M_Palette_Model` (TBT/Toon + atlas), pasang ke `VP_Humanoid` (model + senapan default) dan `VP_Alien`.
+- Uji socket di pertempuran: **M** penanda sumbu socket, **H/J/K** ganti helm/ransel/senjata unit terpilih (Editor). Detail + checklist ekspor FBX: `Docs/BlenderToUnity_Guide.md` bagian 9.
+- Hasil: socket depan (+Z) searah dada & laras, warna kelas dari palet benar, Crabman memakai baris alien, limb hancur menyembunyikan mesh, autopilot menang giliran 3, 0 error.

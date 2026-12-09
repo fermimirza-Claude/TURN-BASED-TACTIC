@@ -124,10 +124,11 @@ namespace TurnBasedTactics.EditorTools
 
             // 6. Profil
             UnitVisualProfile humanoid = LoadOrCreate<UnitVisualProfile>($"{VisualFolder}/VP_Humanoid.asset");
-            humanoid.Configure(null, palette, helmets, backpacks, rifle, new MutationVisual[0], vfx);
+            // Pertahankan model/senjata FBX yang sudah dipasang Tahap 17c (jangan kembali ke primitive saat setup diulang).
+            humanoid.Configure(humanoid.ModelPrefab, palette, helmets, backpacks, humanoid.DefaultWeapon != null ? humanoid.DefaultWeapon : rifle, new MutationVisual[0], vfx);
             EditorUtility.SetDirty(humanoid);
             UnitVisualProfile alien = LoadOrCreate<UnitVisualProfile>($"{VisualFolder}/VP_Alien.asset");
-            alien.Configure(null, palette, new GameObject[0], new GameObject[0], null, mutationVisuals.ToArray(), vfx);
+            alien.Configure(alien.ModelPrefab, palette, new GameObject[0], new GameObject[0], null, mutationVisuals.ToArray(), vfx);
             EditorUtility.SetDirty(alien);
 
             int assigned = AssignProfiles(registry, humanoid, alien);
