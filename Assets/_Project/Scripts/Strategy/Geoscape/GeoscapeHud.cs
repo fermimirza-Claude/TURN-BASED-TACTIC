@@ -480,6 +480,7 @@ namespace TurnBasedTactics.Strategy
                 squadPanel.SetActive(false);
                 RefreshNodePanel();
             });
+            squadPanel.AddComponent<BackClosable>().SetCloseButton(close); // Back Android = SELESAI
             squadPanel.SetActive(false);
         }
 
@@ -525,6 +526,7 @@ namespace TurnBasedTactics.Strategy
 
             Button close = Button("Close", dim, new Vector2(1f, 0f), new Vector2(1f, 0f), new Vector2(-220f, 100f), new Vector2(400f, 140f), AccentOrange, "TUTUP", 38, out _);
             close.onClick.AddListener(() => listPanel.SetActive(false));
+            listPanel.AddComponent<BackClosable>().SetCloseButton(close); // Back Android = TUTUP
             listPanel.SetActive(false);
         }
 
@@ -733,6 +735,7 @@ namespace TurnBasedTactics.Strategy
             noticeText.resizeTextMaxSize = 32;
             Button ok = Button("Ok", box, new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 80f), new Vector2(360f, 120f), AccentOrange, "OK", 40, out _);
             ok.onClick.AddListener(() => noticePanel.SetActive(false));
+            noticePanel.AddComponent<BackClosable>().SetCloseButton(ok); // Back Android = OK
             noticePanel.SetActive(false);
         }
 

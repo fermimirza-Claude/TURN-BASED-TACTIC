@@ -4,6 +4,7 @@ using System.Text;
 using TurnBasedTactics.CameraSystem;
 using TurnBasedTactics.Data;
 using TurnBasedTactics.InputHandling;
+using TurnBasedTactics.UI;
 using TurnBasedTactics.Units;
 using UnityEngine;
 
@@ -20,7 +21,7 @@ namespace TurnBasedTactics.Combat
     ///   6. Limb system: estimasi dipecah per bagian tubuh (kepala/badan/tangan/kaki), panel HP bagian tubuh
     ///      target ditampilkan, dan debuff penembak (tangan/kepala hancur) memperbesar spread.
     /// </summary>
-    public class FreeAimController : MonoBehaviour
+    public class FreeAimController : MonoBehaviour, IBackHandler
     {
         public static FreeAimController Instance { get; private set; }
 
@@ -205,6 +206,7 @@ namespace TurnBasedTactics.Combat
 
             outerCircle.gameObject.SetActive(true);
             innerCircle.gameObject.SetActive(true);
+            BackButtonRouter.Register(this); // Back Android = BATAL bidik
             OnAimStarted?.Invoke(shooter, target);
             UpdateAim();
             return true;
@@ -249,8 +251,8 @@ namespace TurnBasedTactics.Combat
 
             if (!isFiring)
             {
+                // Escape/Back ditangani BackButtonRouter (lihat HandleBack) supaya tidak dobel dengan panel lain.
                 if (Input.GetKeyDown(KeyCode.Space)) Fire();
-                else if (Input.GetKeyDown(KeyCode.Escape)) Cancel();
             }
 
             UpdateAim();
@@ -366,8 +368,25 @@ namespace TurnBasedTactics.Combat
             }
         }
 
+        /// <summary>Back Android saat membidik = batal (sama dengan tombol BATAL). Saat peluru terbang: diabaikan.</summary>
+        public bool HandleBack()
+        {
+            if (!isAiming)
+            {
+                return false;
+            }
+
+            if (!isFiring)
+            {
+                Cancel();
+            }
+
+            return true; // tetap "ditelan" saat menembak supaya tidak memicu toast keluar
+        }
+
         private void EndAim()
         {
+            BackButtonRouter.Unregister(this);
             isAiming = false;
             isFiring = false;
             outerCircle.gameObject.SetActive(false);

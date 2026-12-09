@@ -185,6 +185,12 @@ namespace TurnBasedTactics.Strategy
             rules.Advance(hours);
         }
 
+        private void OnApplicationQuit()
+        {
+            // Tahap 19: keluar lewat tombol Back (BackButtonRouter) → simpan juga.
+            OnApplicationPause(true);
+        }
+
         private void OnApplicationPause(bool paused)
         {
             // Android: dipanggil saat app ke background; proses bisa dibunuh setelahnya → simpan sekarang.

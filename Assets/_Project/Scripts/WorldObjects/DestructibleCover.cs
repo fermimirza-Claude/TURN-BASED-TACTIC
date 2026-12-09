@@ -48,6 +48,8 @@ namespace TurnBasedTactics.WorldObjects
         /// </summary>
         public void RestoreState(bool active, CoverType type, int hp)
         {
+            // Bisa dipanggil sebelum Awake (cover di bawah induk yang belum aktif saat resume) → inisialisasi dulu.
+            EnsureInitialized();
             if (!active)
             {
                 gameObject.SetActive(false);
@@ -73,8 +75,21 @@ namespace TurnBasedTactics.WorldObjects
         internal static void RaiseDamaged(Vector3 position, int amount, bool destroyed) =>
             OnAnyEnvironmentDamaged?.Invoke(position, amount, destroyed);
 
+        private bool initialized;
+
         private void Awake()
         {
+            EnsureInitialized();
+        }
+
+        private void EnsureInitialized()
+        {
+            if (initialized)
+            {
+                return; // jangan reset HP yang sudah dipulihkan dari auto-save
+            }
+
+            initialized = true;
             cover = GetComponent<CoverObject>();
             renderers = GetComponentsInChildren<Renderer>();
             block = new MaterialPropertyBlock();

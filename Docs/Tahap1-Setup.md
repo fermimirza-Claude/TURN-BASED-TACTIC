@@ -700,3 +700,11 @@ Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit
 - **Tools > Turn Based Tactics > Audit UI Sentuh (Play Mode)**: cek tombol terlalu kecil, tumpang-tindih area ketuk, dan font < 22. Hasil di `Logs/UiAudit.txt`.
 - Hasil uji Editor: Geoscape 11 tombol / Battle 10 tombol → 0 terlalu kecil, 0 tumpang-tindih, 0 teks kecil. Tombol TUTORIAL Geoscape dibesarkan ke 240x110 agar area ketuknya tidak menimpa MARKAS.
 - Unity 6000.6.12f1 + Android Build Support diinstal ke `F:\TURN BASED TACTIC\UnityEditors` (Unity Hub masih meminta izin admin/UAC sekali).
+
+## Tahap 19c — Tombol Back Android + daya
+
+- `UI/BackButtonRouter` (otomatis, DontDestroyOnLoad): satu-satunya pembaca `KeyCode.Escape` (= tombol Back Android). Handler LIFO lewat `IBackHandler`: panel yang terakhir dibuka ditutup duluan, Free-Aim dibatalkan. Bila tidak ada yang ditutup: toast "Tekan Kembali sekali lagi untuk keluar", Back kedua dalam 2 detik → `Application.Quit()` (kampanye disimpan di `GeoscapeManager.OnApplicationQuit`, battle sudah auto-save tiap giliran).
+- `UI/BackClosable`: pasang di root panel modal, Back = menekan tombol tutupnya (SQUAD/SELESAI, daftar/TUTUP, notifikasi/OK di Geoscape).
+- `Screen.sleepTimeout = NeverSleep`: layar tidak padam saat pemain berpikir di giliran (OS tetap mematikan saat app di background).
+- Perbaikan: `DestructibleCover.RestoreState` bisa dipanggil sebelum `Awake` saat lanjut dari auto-save → NullReferenceException. Sekarang inisialisasi malas (`EnsureInitialized`).
+- Uji Editor (Esc): notifikasi hasil misi dan panel SQUAD tertutup, toast keluar muncul lalu Back kedua mencatat `[Back] Keluar aplikasi.`; battle lanjutan dari auto-save tanpa error, autopilot menang.
