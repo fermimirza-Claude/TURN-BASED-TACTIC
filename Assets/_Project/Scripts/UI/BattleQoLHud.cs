@@ -16,8 +16,6 @@ namespace TurnBasedTactics.UI
     /// </summary>
     public class BattleQoLHud : MonoBehaviour
     {
-        private static readonly Color ButtonColor = new Color(0.16f, 0.22f, 0.3f, 0.95f);
-        private static readonly Color UndoColor = new Color(0.55f, 0.4f, 0.12f, 0.95f);
 
         private Font font;
         private Button speedButton;
@@ -33,16 +31,17 @@ namespace TurnBasedTactics.UI
             Transform safeArea = transform.Find("SafeArea");
             Transform parent = safeArea != null ? safeArea : transform;
 
-            speedButton = NewButton("SpeedToggle", parent, new Vector2(0f, 1f), new Vector2(120f, -165f), new Vector2(200f, 90f), ButtonColor, string.Empty, 30, out speedLabel);
+            // Tahap 20: tombol utilitas ringkas sejajar indikator TURN di kiri atas (bukan tombol besar di bawahnya).
+            speedButton = NewButton("SpeedToggle", parent, new Vector2(0f, 1f), new Vector2(330f, -50f), new Vector2(150f, 60f), TacticalTheme.PanelColor, string.Empty, 22, out speedLabel);
             speedButton.onClick.AddListener(BattleSpeed.Toggle);
 
             // Preset grafis (Tahap 19): RENDAH/SEDANG/TINGGI, tersimpan di PlayerPrefs.
-            Button graphicsButton = NewButton("GraphicsToggle", parent, new Vector2(0f, 1f), new Vector2(340f, -165f), new Vector2(220f, 90f), ButtonColor, string.Empty, 26, out graphicsLabel);
+            Button graphicsButton = NewButton("GraphicsToggle", parent, new Vector2(0f, 1f), new Vector2(494f, -50f), new Vector2(150f, 60f), TacticalTheme.PanelColor, string.Empty, 22, out graphicsLabel);
             graphicsButton.onClick.AddListener(TurnBasedTactics.Visuals.GraphicsQuality.Cycle);
             TurnBasedTactics.Visuals.GraphicsQuality.OnChanged += HandleGraphicsChanged;
             HandleGraphicsChanged(TurnBasedTactics.Visuals.GraphicsQuality.Level);
 
-            undoButton = NewButton("UndoMove", parent, new Vector2(0f, 0f), new Vector2(140f, 340f), new Vector2(240f, 95f), UndoColor, "UNDO GERAK", 30, out _);
+            undoButton = NewButton("UndoMove", parent, new Vector2(0f, 0f), new Vector2(140f, 340f), new Vector2(240f, 95f), TacticalTheme.PanelColor, "UNDO MOVE", 26, out _);
             undoButton.onClick.AddListener(() => actionSystem?.TryUndoMove());
             undoButton.gameObject.SetActive(false);
 
@@ -98,7 +97,7 @@ namespace TurnBasedTactics.UI
         private void HandleSpeedChanged(float speed)
         {
             speedLabel.text = speed >= 1.5f ? "SPEED 2x" : "SPEED 1x";
-            speedButton.image.color = speed >= 1.5f ? new Color(0.2f, 0.5f, 0.85f, 0.95f) : ButtonColor;
+            speedButton.image.color = TacticalTheme.PanelColor; // status 2x terbaca dari label; aksen tetap seragam
         }
 
         private void HandleUndoAvailability(bool available) => undoButton.gameObject.SetActive(available);
@@ -110,8 +109,8 @@ namespace TurnBasedTactics.UI
             if (show)
             {
                 shootableLabel.text = count > 0
-                    ? $"Dari tujuan: {count} musuh bisa ditembak"
-                    : "Dari tujuan: tidak ada musuh yang bisa ditembak";
+                    ? $"From destination: {count} enemy in line of fire"
+                    : "From destination: no enemy in line of fire";
                 shootableLabel.color = count > 0 ? new Color(0.45f, 1f, 0.5f) : new Color(1f, 0.6f, 0.45f);
             }
         }
@@ -154,7 +153,7 @@ namespace TurnBasedTactics.UI
 
         private void HandleGraphicsChanged(int level)
         {
-            graphicsLabel.text = "GFX\n" + TurnBasedTactics.Visuals.GraphicsQuality.LevelName;
+            graphicsLabel.text = "GFX " + TacticalTheme.Translate(TurnBasedTactics.Visuals.GraphicsQuality.LevelName);
         }
     }
 }

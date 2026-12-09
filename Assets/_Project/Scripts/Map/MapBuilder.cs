@@ -7,6 +7,9 @@ using TurnBasedTactics.Grid;
 using TurnBasedTactics.WorldObjects;
 using UnityEngine;
 using UnityEngine.Rendering;
+#if TBT_URP
+using UnityEngine.Rendering.Universal;
+#endif
 
 namespace TurnBasedTactics.Map
 {
@@ -51,6 +54,15 @@ namespace TurnBasedTactics.Map
         [Tooltip("M_MapDecal: TBT/Toon dengan Vertex Color + Alpha Clip menyala. _BaseMap diganti atlas decal biome.")]
         [SerializeField] private Material decalMaterial;
 
+        [Header("Tahap 20 Pass 2 — aset prosedural")]
+        [Tooltip("Material prop low-poly: TBT/Toon dengan Use Vertex Color menyala, warna dasar putih. Kosong = primitive lama.")]
+        [SerializeField] private Material propMaterial;
+        [Tooltip("Ganti kotak/silinder cover, barel, batu & sarang dengan model prosedural (< 500 tris) bila biome tidak punya prefab.")]
+        [SerializeField] private bool proceduralProps = true;
+        [Tooltip("Tebing batu di sekeliling peta + dasar jurang gelap, agar peta tidak tampak melayang.")]
+        [SerializeField] private bool buildCliffs = true;
+        [SerializeField, Min(1f)] private float cliffDepth = 6f;
+
         [Header("Scene")]
         [SerializeField] private LevelGrid levelGrid;
         [SerializeField] private Light sun;
@@ -70,10 +82,13 @@ namespace TurnBasedTactics.Map
         private readonly Dictionary<Color, Material> materials = new Dictionary<Color, Material>();
         private readonly List<Material> ownedMaterials = new List<Material>(4);
         private readonly List<Mesh> ownedMeshes = new List<Mesh>(2);
+        private readonly Dictionary<Color, Material> propMaterials = new Dictionary<Color, Material>();
+        private readonly List<Vector4> coverBlobs = new List<Vector4>(128);
         private readonly List<GridPosition> playerTiles = new List<GridPosition>(32);
         private readonly List<GridPosition> enemyTiles = new List<GridPosition>(32);
         private MapLayout layout;
         private BiomeThemeDefinition biome;
+        private ScriptableObject gradeProfile;
         private TimeOfDayDefinition timeOfDay;
         private Transform root;
 
@@ -179,6 +194,18 @@ namespace TurnBasedTactics.Map
                 }
             }
 
+            if (gradeProfile != null)
+            {
+#if TBT_URP
+                VolumeProfile profile = (VolumeProfile)gradeProfile;
+                for (int i = 0; i < profile.components.Count; i++)
+                {
+                    Destroy(profile.components[i]);
+                }
+#endif
+                Destroy(gradeProfile);
+            }
+
             for (int i = 0; i < ownedMeshes.Count; i++)
             {
                 if (ownedMeshes[i] != null)
@@ -230,20 +257,25 @@ namespace TurnBasedTactics.Map
                         case TileKind.HalfCover:
                             CreateCover(covers, $"Half_{x}_{z}", PrimitiveType.Cube, tile + new Vector3(0f, 0.5f, 0f),
                                 new Vector3(cell * 0.9f, 1f, cell * 0.9f), biome.HalfCoverColor, CoverType.Half, biome.DestructibleCover,
-                                PickPrefab(biome.HalfCoverPrefabs, visualRandom));
+                                PickPrefab(biome.HalfCoverPrefabs, visualRandom),
+                                new PropChoice(visualRandom.Next(3) == 0 ? ProceduralProps.Kind.Barrier : ProceduralProps.Kind.Sandbag,
+                                    Color.white, LineYaw(x, z, visualRandom)));
                             break;
                         case TileKind.FullCover:
                             CreateCover(covers, $"Full_{x}_{z}", PrimitiveType.Cube, tile + new Vector3(0f, 1f, 0f),
                                 new Vector3(cell * 0.9f, 2f, cell * 0.9f), biome.FullCoverColor, CoverType.Full, biome.DestructibleCover,
-                                PickPrefab(biome.FullCoverPrefabs, visualRandom));
+                                PickPrefab(biome.FullCoverPrefabs, visualRandom),
+                                new PropChoice(PickFullCoverKind(visualRandom), Color.white, LineYaw(x, z, visualRandom)));
                             break;
                         case TileKind.Blocked:
                             CreateCover(covers, $"Rock_{x}_{z}", PrimitiveType.Cube, tile + new Vector3(0f, 1.2f, 0f),
-                                new Vector3(cell * 0.98f, 2.4f, cell * 0.98f), biome.BlockedColor, CoverType.Full, false, null);
+                                new Vector3(cell * 0.98f, 2.4f, cell * 0.98f), biome.BlockedColor, CoverType.Full, false, null,
+                                new PropChoice(ProceduralProps.Kind.Rock, biome.BlockedColor, (float)visualRandom.NextDouble() * 360f));
                             break;
                         case TileKind.Nest:
                             CreateCover(covers, $"Nest_{x}_{z}", PrimitiveType.Sphere, tile + new Vector3(0f, 1f, 0f),
-                                new Vector3(cell * 0.85f, 2f, cell * 0.85f), biome.NestColor, CoverType.Full, true, biome.NestPrefab);
+                                new Vector3(cell * 0.85f, 2f, cell * 0.85f), biome.NestColor, CoverType.Full, true, biome.NestPrefab,
+                                new PropChoice(ProceduralProps.Kind.NestPod, biome.NestColor, (float)visualRandom.NextDouble() * 360f));
                             break;
                         case TileKind.Barrel:
                             CreateBarrel(barrels, x, z, tile);
@@ -253,7 +285,9 @@ namespace TurnBasedTactics.Map
             }
 
             CreateObjectiveMarker();
+            BuildCoverContactShadows();
             FitGround();
+            BuildCliffs();
         }
 
         /// <summary>
@@ -552,8 +586,23 @@ namespace TurnBasedTactics.Map
             return material;
         }
 
+        /// <summary>Pilihan model prosedural untuk satu tile (jenis, warna material, rotasi Y dalam derajat).</summary>
+        private readonly struct PropChoice
+        {
+            public readonly ProceduralProps.Kind kind;
+            public readonly Color tint;
+            public readonly float yaw;
+
+            public PropChoice(ProceduralProps.Kind kind, Color tint, float yaw)
+            {
+                this.kind = kind;
+                this.tint = tint;
+                this.yaw = yaw;
+            }
+        }
+
         private void CreateCover(Transform parent, string objectName, PrimitiveType primitive, Vector3 position, Vector3 scale, Color color,
-            CoverType coverType, bool destructible, GameObject visualPrefab)
+            CoverType coverType, bool destructible, GameObject visualPrefab, PropChoice prop)
         {
             GameObject cover = GameObject.CreatePrimitive(primitive);
             cover.name = objectName;
@@ -564,7 +613,16 @@ namespace TurnBasedTactics.Map
             MeshRenderer renderer = cover.GetComponent<MeshRenderer>();
             renderer.sharedMaterial = GetMaterial(color);
             cover.AddComponent<CoverObject>().SetCoverType(coverType);
-            AttachVisual(cover, renderer, visualPrefab, position.y);
+            if (visualPrefab != null)
+            {
+                AttachVisual(cover, renderer, visualPrefab, position.y);
+            }
+            else
+            {
+                AttachProcedural(cover, renderer, prop, position.y);
+            }
+
+            coverBlobs.Add(new Vector4(position.x, 0f, position.z, Mathf.Max(scale.x, scale.z) * 1.35f));
             if (destructible)
             {
                 cover.AddComponent<DestructibleCover>();
@@ -582,7 +640,17 @@ namespace TurnBasedTactics.Map
             MeshRenderer renderer = barrel.GetComponent<MeshRenderer>();
             renderer.sharedMaterial = GetMaterial(biome.BarrelColor);
             barrel.AddComponent<CoverObject>().SetCoverType(CoverType.Half);
-            AttachVisual(barrel, renderer, biome.BarrelPrefab, 0.6f);
+            if (biome.BarrelPrefab != null)
+            {
+                AttachVisual(barrel, renderer, biome.BarrelPrefab, 0.6f);
+            }
+            else
+            {
+                // Tong prosedural: rusuk + tutup + strip kuning-hitam (warnanya dari vertex color, bukan biome).
+                AttachProcedural(barrel, renderer, new PropChoice(ProceduralProps.Kind.Barrel, Color.white, (x * 73 + z * 37) % 360), 0.6f);
+            }
+
+            coverBlobs.Add(new Vector4(barrel.transform.position.x, 0f, barrel.transform.position.z, 1.2f));
             barrel.AddComponent<ExplosiveBarrel>();
         }
 
@@ -604,6 +672,207 @@ namespace TurnBasedTactics.Map
             }
 
             hostRenderer.enabled = false;
+        }
+
+        /// <summary>
+        /// Tahap 20 Pass 2: model low-poly prosedural sebagai anak primitive. Collider & CoverObject tetap pada primitive
+        /// (gameplay tidak berubah); renderer primitive dimatikan. Material host diganti material prop yang sama agar
+        /// DestructibleCover membaca warna dasar yang benar (putih / tint biome) untuk efek gelap saat rusak.
+        /// </summary>
+        private void AttachProcedural(GameObject host, MeshRenderer hostRenderer, PropChoice prop, float hostHeight)
+        {
+            if (!proceduralProps || propMaterial == null)
+            {
+                return;
+            }
+
+            Material material = GetPropMaterial(prop.tint);
+            hostRenderer.sharedMaterial = material;
+
+            GameObject visual = new GameObject("Model");
+            visual.layer = host.layer;
+            // Origin model = tengah alas di lantai; rotasi hanya sumbu Y (skala X = Z pada host → aman dengan worldPositionStays).
+            visual.transform.SetPositionAndRotation(host.transform.position - new Vector3(0f, hostHeight, 0f), Quaternion.Euler(0f, prop.yaw, 0f));
+            visual.transform.SetParent(host.transform, true);
+            visual.AddComponent<MeshFilter>().sharedMesh = ProceduralProps.Get(prop.kind, levelGrid.CellSize);
+            MeshRenderer renderer = visual.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = material;
+            renderer.lightProbeUsage = LightProbeUsage.Off;
+            renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+            hostRenderer.enabled = false;
+        }
+
+        /// <summary>Material prop per warna (putih = 1 material untuk hampir semua prop → batching maksimal).</summary>
+        private Material GetPropMaterial(Color tint)
+        {
+            if (propMaterials.TryGetValue(tint, out Material material))
+            {
+                return material;
+            }
+
+            if (tint == Color.white)
+            {
+                material = propMaterial; // aset dipakai langsung (tidak diinstansiasi)
+            }
+            else
+            {
+                material = new Material(propMaterial) { name = $"Prop_{ColorUtility.ToHtmlStringRGB(tint)}", color = tint };
+                // Batu & sarang: vertex color putih ber-shade, warna dari _BaseColor material.
+                ownedMaterials.Add(material);
+            }
+
+            propMaterials[tint] = material;
+            return material;
+        }
+
+        /// <summary>Kontainer (merah/teal) atau dinding beton; biome sarang/markas lebih sering dinding.</summary>
+        private static ProceduralProps.Kind PickFullCoverKind(System.Random random)
+        {
+            int roll = random.Next(4);
+            return roll == 0 ? ProceduralProps.Kind.ContainerRed : roll == 1 ? ProceduralProps.Kind.ContainerTeal : ProceduralProps.Kind.ConcreteWall;
+        }
+
+        /// <summary>
+        /// Arah memanjang cover mengikuti tetangga: bila tile cover lain lebih banyak di utara/selatan daripada
+        /// timur/barat, model diputar 90° → deretan karung/dinding tampak menyambung, bukan acak. Plus 0/180° acak.
+        /// </summary>
+        private float LineYaw(int x, int z, System.Random random)
+        {
+            int horizontal = (IsCoverTile(x - 1, z) ? 1 : 0) + (IsCoverTile(x + 1, z) ? 1 : 0);
+            int vertical = (IsCoverTile(x, z - 1) ? 1 : 0) + (IsCoverTile(x, z + 1) ? 1 : 0);
+            float yaw = vertical > horizontal ? 90f : 0f;
+            return yaw + (random.Next(2) == 0 ? 0f : 180f);
+        }
+
+        private bool IsCoverTile(int x, int z)
+        {
+            if (x < 0 || z < 0 || x >= layout.Width || z >= layout.Height)
+            {
+                return false;
+            }
+
+            TileKind kind = layout.GetKind(x, z);
+            return kind == TileKind.HalfCover || kind == TileKind.FullCover;
+        }
+
+        /// <summary>Semua bayangan kontak cover/barel/batu → 1 mesh, 1 draw call.</summary>
+        private void BuildCoverContactShadows()
+        {
+            if (coverBlobs.Count == 0)
+            {
+                return;
+            }
+
+            Mesh mesh = ContactShadow.BuildCombined(coverBlobs, levelGrid.transform.position.y);
+            ownedMeshes.Add(mesh);
+            ContactShadow.CreateCombinedRenderer(root, mesh);
+        }
+
+        /// <summary>
+        /// Tebing di sekeliling peta. Keliling persegi panjang peta (tepi luar tile) dijalani titik per titik dengan
+        /// normal keluar n (di sudut: normal diagonal, sehingga loop menutup tanpa celah). Tiap titik p menghasilkan
+        /// "cincin" profil tebing:
+        ///   p (y = 0, tepi lantai) → bibir p + n·0,5 (y = +0,15..0,45, batu menyembul) →
+        ///   p + n·(0,8 + j₁) (y = −0,35·D) → p + n·(1,4 + j₂) (y = −D),  D = cliffDepth, j = jitter deterministik.
+        /// Titik berurutan disambung quad flat-shaded (normal per sisi → tampak pahatan batu low-poly).
+        /// Tanpa collider: murni visual, tidak mempengaruhi LoS/peluru/grid.
+        /// </summary>
+        private void BuildCliffs()
+        {
+            if (!buildCliffs || propMaterial == null)
+            {
+                return;
+            }
+
+            float cell = levelGrid.CellSize;
+            Vector3 min = TileToWorld(0, 0) - new Vector3(cell * 0.5f, 0f, cell * 0.5f);
+            Vector3 max = TileToWorld(layout.Width - 1, layout.Height - 1) + new Vector3(cell * 0.5f, 0f, cell * 0.5f);
+            float floorY = levelGrid.transform.position.y;
+            const float step = 1.25f;
+
+            // Kumpulkan titik keliling searah jarum jam dilihat dari atas: kiri-bawah → kiri-atas → kanan-atas → kanan-bawah.
+            List<Vector3> points = new List<Vector3>(256);
+            List<Vector3> normals = new List<Vector3>(256);
+            Vector3[] corners = { new Vector3(min.x, floorY, min.z), new Vector3(min.x, floorY, max.z), new Vector3(max.x, floorY, max.z), new Vector3(max.x, floorY, min.z) };
+            Vector3[] sideNormals = { Vector3.left, Vector3.forward, Vector3.right, Vector3.back };
+            for (int side = 0; side < 4; side++)
+            {
+                Vector3 a = corners[side];
+                Vector3 b = corners[(side + 1) % 4];
+                // Sudut: normal diagonal (rata-rata normal dua sisi yang bertemu).
+                points.Add(a);
+                normals.Add((sideNormals[side] + sideNormals[(side + 3) % 4]).normalized);
+                int segments = Mathf.Max(1, Mathf.RoundToInt(Vector3.Distance(a, b) / step));
+                for (int i = 1; i < segments; i++)
+                {
+                    points.Add(Vector3.Lerp(a, b, (float)i / segments));
+                    normals.Add(sideNormals[side]);
+                }
+            }
+
+            Color rock = biome != null ? biome.BlockedColor : new Color(0.4f, 0.38f, 0.35f);
+            Color lip = rock * 1.05f;
+            Color face = rock * 0.8f;
+            Color deep = rock * 0.45f;
+            int count = points.Count;
+            Vector3[,] ring = new Vector3[count, 4];
+            int seed = layout.Seed;
+            for (int i = 0; i < count; i++)
+            {
+                Vector3 p = points[i];
+                Vector3 n = normals[i];
+                float j1 = Jitter(seed, i, 1) * 0.35f;
+                float j2 = Jitter(seed, i, 2) * 0.6f;
+                float lipHeight = 0.15f + 0.3f * (Jitter(seed, i, 3) * 0.5f + 0.5f);
+                ring[i, 0] = p;
+                ring[i, 1] = p + n * 0.5f + Vector3.up * lipHeight;
+                ring[i, 2] = p + n * (0.8f + j1) + Vector3.down * (cliffDepth * 0.35f);
+                ring[i, 3] = p + n * (1.4f + j2) + Vector3.down * cliffDepth;
+            }
+
+            // Urutan (i, next) di loop searah jarum jam menghasilkan Cross(b − a, c − a) mengarah ke dalam/bawah → dibalik.
+            ProceduralProps.MeshBuilder builder = new ProceduralProps.MeshBuilder { Flip = true };
+            for (int i = 0; i < count; i++)
+            {
+                int next = (i + 1) % count;
+                builder.Quad(ring[i, 0], ring[next, 0], ring[next, 1], ring[i, 1], lip);
+                builder.Quad(ring[i, 1], ring[next, 1], ring[next, 2], ring[i, 2], face);
+                builder.Quad(ring[i, 2], ring[next, 2], ring[next, 3], ring[i, 3], deep);
+            }
+
+            Mesh mesh = builder.ToMesh("MapCliffs");
+            ownedMeshes.Add(mesh);
+            GameObject cliffs = new GameObject("Cliffs");
+            cliffs.transform.SetParent(root, false);
+            cliffs.AddComponent<MeshFilter>().sharedMesh = mesh;
+            MeshRenderer renderer = cliffs.AddComponent<MeshRenderer>();
+            renderer.sharedMaterial = propMaterial;
+            renderer.shadowCastingMode = ShadowCastingMode.Off; // tebing di luar area main: bayangannya tidak berguna
+            renderer.lightProbeUsage = LightProbeUsage.Off;
+
+            // Dasar jurang: plane gelap jauh di bawah (tanpa collider), kabut waktu membuatnya memudar.
+            GameObject abyss = GameObject.CreatePrimitive(PrimitiveType.Plane);
+            abyss.name = "AbyssFloor";
+            Destroy(abyss.GetComponent<Collider>());
+            abyss.transform.SetParent(root, false);
+            Vector3 center = (min + max) * 0.5f;
+            abyss.transform.position = new Vector3(center.x, floorY - cliffDepth - 0.05f, center.z);
+            abyss.transform.localScale = new Vector3((max.x - min.x + 120f) / 10f, 1f, (max.z - min.z + 120f) / 10f);
+            MeshRenderer abyssRenderer = abyss.GetComponent<MeshRenderer>();
+            abyssRenderer.sharedMaterial = GetMaterial(deep * 0.6f);
+            abyssRenderer.shadowCastingMode = ShadowCastingMode.Off;
+        }
+
+        private static float Jitter(int seed, int index, int channel)
+        {
+            unchecked
+            {
+                uint h = (uint)(seed * 73856093 ^ index * 19349663 ^ channel * 83492791);
+                h ^= h >> 13;
+                h *= 0x5bd1e995;
+                h ^= h >> 15;
+                return (h & 0xFFFF) / 32767.5f - 1f; // −1..1
+            }
         }
 
         private static GameObject PickPrefab(GameObject[] prefabs, System.Random random)
@@ -636,7 +905,11 @@ namespace TurnBasedTactics.Map
             }
 
             Vector3 center = (TileToWorld(0, 0) + TileToWorld(layout.Width - 1, layout.Height - 1)) * 0.5f;
-            float margin = 20f;
+            // Dengan tebing (Pass 2): plane Ground hanya seluas peta (collider-nya tetap menahan peluru meleset di
+            // atas lantai) dan tidak digambar — lantai mesh menutupinya; di luar peta terlihat tebing + jurang.
+            bool cliffs = buildCliffs && propMaterial != null;
+            float margin = cliffs ? 0f : 20f;
+            ground.enabled = !cliffs;
             ground.transform.position = new Vector3(center.x, ground.transform.position.y, center.z);
             ground.transform.localScale = new Vector3((layout.Width * levelGrid.CellSize + margin) / 10f, 1f,
                 (layout.Height * levelGrid.CellSize + margin) / 10f);
@@ -674,6 +947,8 @@ namespace TurnBasedTactics.Map
             RenderSettings.fogColor = timeOfDay.FogColor;
             RenderSettings.fogDensity = timeOfDay.FogDensity;
 
+            ApplyColorGrading();
+
             Camera main = Camera.main;
             if (main != null)
             {
@@ -693,6 +968,37 @@ namespace TurnBasedTactics.Map
                 Vector3 focus = sum / playerTiles.Count;
                 cameraRig.position = new Vector3(focus.x, cameraRig.position.y, focus.z);
             }
+        }
+
+        /// <summary>
+        /// Tahap 20 Pass 2: color grading per biome. Volume global kedua (prioritas 5) dengan profil runtime berisi
+        /// Color Adjustments saja → menimpa nilai profil dasar TBT_PostFX tanpa mengubah file asetnya.
+        /// Biaya GPU nol tambahan: Color Adjustments dipanggang ke LUT grading yang sudah dipakai tonemapping ACES.
+        /// </summary>
+        private void ApplyColorGrading()
+        {
+#if TBT_URP
+            if (biome == null)
+            {
+                return;
+            }
+
+            VolumeProfile profile = ScriptableObject.CreateInstance<VolumeProfile>();
+            profile.name = $"BiomeGrade_{biome.DisplayName}";
+            ColorAdjustments adjustments = profile.Add<ColorAdjustments>(true);
+            adjustments.colorFilter.Override(biome.GradeFilter);
+            adjustments.saturation.Override(biome.GradeSaturation);
+            adjustments.contrast.Override(biome.GradeContrast);
+            adjustments.postExposure.Override(biome.GradeExposure);
+            gradeProfile = profile;
+
+            GameObject go = new GameObject("BiomeGrade Volume");
+            go.transform.SetParent(root != null ? root : transform, false);
+            Volume volume = go.AddComponent<Volume>();
+            volume.isGlobal = true;
+            volume.priority = 5f;
+            volume.sharedProfile = profile;
+#endif
         }
 
         private Material GetMaterial(Color color)

@@ -96,6 +96,14 @@ namespace TurnBasedTactics.UI
 
         private void Start()
         {
+            // Tahap 20 Pass 2: tema "Dark Tactical" (panel gelap, aksen Cyan/Amber, dock aksi, ikon + pip AP).
+            // Ditambahkan di runtime agar scene lama tidak perlu dibangun ulang; urutan eksekusi themer 1000 → berjalan
+            // setelah semua HUD (BattleHud, AbilityBarView, BattleQoLHud) membuat tombolnya.
+            if (GetComponent<BattleHudThemer>() == null)
+            {
+                gameObject.AddComponent<BattleHudThemer>();
+            }
+
             actionSystem = UnitActionSystem.Instance;
             turnSystem = TurnSystem.Instance;
             freeAim = FreeAimController.Instance;
@@ -320,17 +328,17 @@ namespace TurnBasedTactics.UI
             previewText.gameObject.SetActive(apCost > 0);
             if (apCost > 0)
             {
-                previewText.text = $"Gerak: {apCost} AP  -  tap lagi untuk konfirmasi";
+                previewText.text = $"MOVE: {apCost} AP  -  tap again to confirm";
             }
         }
 
-        private void HandleActionBlocked(string reason) => ShowToast($"Tidak bisa: {reason}");
+        private void HandleActionBlocked(string reason) => ShowToast($"Blocked: {reason}");
 
         private void HandlePhaseChanged(TurnPhase phase)
         {
             bool enemyPhase = phase == TurnPhase.Enemy;
             phaseBanner.SetActive(enemyPhase);
-            phaseText.text = "FASE MUSUH";
+            phaseText.text = "ENEMY PHASE";
             RefreshActionButtons();
         }
 
@@ -348,7 +356,7 @@ namespace TurnBasedTactics.UI
         }
 
         private void HandleAnyPassiveTriggered(Unit owner, string passiveName, string detail) =>
-            ShowToast($"{passiveName}: {owner.name} {detail}");
+            ShowToast($"{passiveName}: {owner.ClassName} {detail}");
 
         private void HandleAnyStatusChanged(Unit unit)
         {
@@ -361,8 +369,8 @@ namespace TurnBasedTactics.UI
 
         private void HandleTurnChanged(int turnNumber)
         {
-            turnText.text = $"GILIRAN {turnNumber}";
-            ShowToast($"Giliran {turnNumber}: giliran kamu");
+            turnText.text = $"TURN {turnNumber}";
+            ShowToast($"TURN {turnNumber}: YOUR MOVE");
             RefreshUnitPanel();
             RefreshActionButtons();
         }
@@ -377,9 +385,9 @@ namespace TurnBasedTactics.UI
         }
 
         private void HandleReactionFired(Unit watcher, Unit target) =>
-            ShowToast($"OVERWATCH! {watcher.name} menembak {target.name}");
+            ShowToast($"OVERWATCH! {watcher.ClassName} fires at {target.ClassName}");
 
-        private void HandleAnyUnitDied(Unit unit) => ShowToast($"{unit.name} tewas");
+        private void HandleAnyUnitDied(Unit unit) => ShowToast($"{unit.ClassName} KIA");
 
         private string endDetail = string.Empty;
 
@@ -422,7 +430,7 @@ namespace TurnBasedTactics.UI
 
         private string BuildEndText(bool playerWon)
         {
-            string title = playerWon ? "MENANG!" : "KALAH!";
+            string title = playerWon ? "VICTORY" : "DEFEAT";
             return string.IsNullOrEmpty(endDetail) ? title : $"{title}\n<size=30>{endDetail}</size>";
         }
 
@@ -449,7 +457,7 @@ namespace TurnBasedTactics.UI
             previewText.gameObject.SetActive(false);
 
             WeaponDefinition weapon = freeAim.CurrentWeapon;
-            fireButtonText.text = weapon != null ? $"TEMBAK\n{shooter.ShotCost} AP" : "TEMBAK";
+            fireButtonText.text = weapon != null ? $"FIRE\n{shooter.ShotCost} AP" : "FIRE";
             RefreshAimTexts();
         }
 
@@ -470,7 +478,7 @@ namespace TurnBasedTactics.UI
             }
 
             aimInfoText.text = freeAim.InfoText;
-            aimPartText.text = freeAim.IsFiring ? string.Empty : $"{freeAim.PartEstimateText}\nGeser layar untuk membidik";
+            aimPartText.text = freeAim.IsFiring ? string.Empty : $"{freeAim.PartEstimateText}\nDrag to aim";
             targetText.text = freeAim.TargetLimbText;
             targetPanel.SetActive(freeAim.TargetLimbText.Length > 0);
 
@@ -500,7 +508,7 @@ namespace TurnBasedTactics.UI
             itemBar.SetActive(false);
             unitPanel.SetActive(false);
             previewText.gameObject.SetActive(false);
-            string verb = item.Targeting == ItemTargeting.GroundTile ? "LEMPAR" : "PAKAI";
+            string verb = item.Targeting == ItemTargeting.GroundTile ? "THROW" : "USE";
             itemConfirmText.text = $"{verb}\n{user.GetItemCost(item)} AP";
             itemCancelButton.interactable = true;
         }
@@ -544,7 +552,9 @@ namespace TurnBasedTactics.UI
 
             Unit unit = selectedUnit;
             string displayName = unit.ClassName;
-            unitNameText.text = unit.IsOnOverwatch ? $"{displayName}  ({unit.name})  [SIAGA]" : $"{displayName}  ({unit.name})";
+            // Tahap 20: tanpa suffix internal "(Engineer_P1)"; status siaga ditulis dalam Inggris.
+            string upperName = displayName.ToUpperInvariant();
+            unitNameText.text = unit.IsOnOverwatch ? $"{upperName}   <color=#FF9800>ON WATCH</color>" : upperName;
 
             hpBar.SetFraction((float)unit.HitPoints / Mathf.Max(1, unit.MaxHitPoints));
             hpText.text = $"{unit.HitPoints}/{unit.MaxHitPoints}";
@@ -585,7 +595,7 @@ namespace TurnBasedTactics.UI
             bool canOverwatch = canAct && selectedUnit != null && overwatch != null &&
                                 overwatch.CanEnterOverwatch(selectedUnit, out _);
             overwatchButton.interactable = canOverwatch;
-            overwatchButtonText.text = selectedUnit != null && selectedUnit.IsOnOverwatch ? "SIAGA" : "OVERWATCH";
+            overwatchButtonText.text = selectedUnit != null && selectedUnit.IsOnOverwatch ? "ON WATCH" : "OVERWATCH";
 
             // Tombol item: satu per slot inventori unit terpilih, label "GRANAT x2 · 2 AP".
             int slots = selectedUnit != null ? selectedUnit.Inventory.SlotCount : 0;

@@ -77,6 +77,9 @@ namespace TurnBasedTactics.Boss
                 views[i].Bind(anatomy, i);
             }
 
+            // Tahap 20 Pass 2: bayangan kontak selebar footprint (2x2 tile).
+            TurnBasedTactics.Visuals.ContactShadow.AttachTo(root.transform, size * grid.CellSize * 1.1f);
+
             root.SetActive(true);
             return unit;
         }

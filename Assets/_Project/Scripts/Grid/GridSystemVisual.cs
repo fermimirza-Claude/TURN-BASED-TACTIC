@@ -61,6 +61,14 @@ namespace TurnBasedTactics.Grid
         [Tooltip("Jarak garis dari tepi tile relatif cellSize (supaya garis dua tile bertetangga tidak menumpuk).")]
         [SerializeField, Range(0f, 0.1f)] private float outlineInset = 0.025f;
 
+        [Header("Tahap 20 Pass 2 — penanda sudut")]
+        [Tooltip("Tanda + tipis di sudut tile (pengganti garis hitam tebal). Atur alpha 0,15–0,2 agar lantai tetap terbaca.")]
+        [SerializeField] private bool cornerTicks = true;
+        [SerializeField] private Color cornerTickColor = new Color(1f, 1f, 1f, 0.18f);
+        [Tooltip("Panjang lengan tanda relatif cellSize.")]
+        [SerializeField, Range(0.03f, 0.3f)] private float cornerTickLength = 0.11f;
+        [SerializeField, Range(0.005f, 0.06f)] private float cornerTickThickness = 0.02f;
+
         /// <summary>Gaya overlay: Area = isian tipis + outline di batas grup; Path = isian apa adanya tanpa outline.</summary>
         public enum OverlayStyle
         {
@@ -70,6 +78,7 @@ namespace TurnBasedTactics.Grid
 
         private ChunkedTileMesh tiles;
         private TileEdgeMesh edges;
+        private GridCornerTicks ticks;
 
         // Overlay per tile (mis. jangkauan gerak). hasOverlay[i] = false berarti pakai warna status.
         private Color32[] overlayColors;
@@ -120,6 +129,7 @@ namespace TurnBasedTactics.Grid
 
             tiles?.Destroy();
             edges?.Destroy();
+            ticks?.Destroy();
 
             if (Instance == this)
             {
@@ -276,6 +286,12 @@ namespace TurnBasedTactics.Grid
             float cell = levelGrid.CellSize;
             edges = new TileEdgeMesh(transform, "GridOutlineBlock", levelGrid, tileMaterial, outlineInset * cell,
                 outlineThickness * cell, heightOffset + 0.005f);
+
+            if (cornerTicks)
+            {
+                ticks = new GridCornerTicks(transform, levelGrid, tileMaterial, cornerTickColor, cornerTickLength, cornerTickThickness,
+                    heightOffset - 0.004f);
+            }
         }
 
         /// <summary>

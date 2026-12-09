@@ -62,6 +62,13 @@ namespace TurnBasedTactics.Map
         [Tooltip("Batas bawah cahaya global (_TBT_MinLightGlobal) minimum untuk biome ini.")]
         [SerializeField, Range(0f, 0.8f)] private float minLight;
 
+        [Header("Tahap 20 Pass 2: color grading biome (URP Color Adjustments)")]
+        [Tooltip("Filter warna seluruh layar (putih = netral). Contoh: Wasteland oranye berdebu, Sarang ungu.")]
+        [SerializeField] private Color gradeFilter = Color.white;
+        [SerializeField, Range(-50f, 50f)] private float gradeSaturation = 12f;
+        [SerializeField, Range(-30f, 40f)] private float gradeContrast = 5f;
+        [SerializeField, Range(-1f, 1f)] private float gradeExposure = 0.15f;
+
         [Header("Prefab model (opsional)")]
         [SerializeField] private GameObject[] halfCoverPrefabs = new GameObject[0];
         [SerializeField] private GameObject[] fullCoverPrefabs = new GameObject[0];
@@ -97,6 +104,10 @@ namespace TurnBasedTactics.Map
         public Vector2 DecalSize => decalSize;
         public Color AmbientBoost => ambientBoost;
         public float MinLight => minLight;
+        public Color GradeFilter => gradeFilter;
+        public float GradeSaturation => gradeSaturation;
+        public float GradeContrast => gradeContrast;
+        public float GradeExposure => gradeExposure;
         public Color GetDecalColor(int kind) => decalColors != null && decalColors.Length > 0
             ? decalColors[Mathf.Clamp(kind, 0, decalColors.Length - 1)]
             : Color.gray;
@@ -113,6 +124,15 @@ namespace TurnBasedTactics.Map
             ambientBoost = ambient;
             minLight = minimumLight;
             floorShadeVariation = shadeVariation;
+        }
+
+        /// <summary>Tahap 20 Pass 2 (dipanggil Stage20bCommercialSetup).</summary>
+        public void ConfigureGrading(Color filter, float saturation, float contrast, float exposure)
+        {
+            gradeFilter = filter;
+            gradeSaturation = saturation;
+            gradeContrast = contrast;
+            gradeExposure = exposure;
         }
 
         public void Configure(string title, Color[] floors, Color half, Color full, Color blocked, Color barrel, Color nest, Color ground,

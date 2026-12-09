@@ -53,6 +53,7 @@ namespace TurnBasedTactics.UI
         private readonly List<ActiveAbilitySlot> shownSlots = new List<ActiveAbilitySlot>(8);
 
         private Font font;
+        private GameObject passivePlate;
         private RectTransform barRoot;
         private RectTransform content;
         private ScrollRect scroll;
@@ -187,7 +188,7 @@ namespace TurnBasedTactics.UI
                 hud.SetMainBarsVisible(false);
             }
 
-            confirmText.text = $"PAKAI\n{user.Abilities.GetCost(slot)} AP";
+            confirmText.text = $"USE\n{user.Abilities.GetCost(slot)} AP";
             confirmButton.interactable = false;
             cancelButton.interactable = true;
         }
@@ -254,7 +255,9 @@ namespace TurnBasedTactics.UI
                 ActiveAbilityDefinition def = slot.Definition;
                 bool usable = canAct && abilities.CanUse(slot, out _);
                 b.root.SetActive(true);
-                b.image.color = usable ? def.Color : disabledTint;
+                // Tahap 20: semua tombol skill memakai gaya taktis seragam (latar gelap + aksen); warna kelas tidak lagi
+                // dipakai sebagai latar (teks putih di atas kuning/hijau terang sulit dibaca). Status nonaktif = ColorBlock.
+                b.image.color = TacticalTheme.PanelColor;
                 b.button.interactable = usable;
 
                 // Baris 1: label pendek; baris 2: biaya AP atau sisa cooldown.
@@ -272,6 +275,7 @@ namespace TurnBasedTactics.UI
             content.anchoredPosition = overflow ? content.anchoredPosition : new Vector2(barSize.x - contentWidth, 0f);
 
             passiveText.text = BuildPassiveLine(abilities);
+            passivePlate.SetActive(passiveText.text.Length > 0);
         }
 
         private static string BuildPassiveLine(UnitAbilities abilities)
@@ -282,7 +286,7 @@ namespace TurnBasedTactics.UI
             }
 
             // Dipanggil hanya saat refresh event-driven; string kecil, alokasi diterima.
-            string line = abilities.UnitClass != null ? abilities.UnitClass.DisplayName + " • Pasif: " : "Pasif: ";
+            string line = abilities.UnitClass != null ? abilities.UnitClass.DisplayName.ToUpperInvariant() + "  •  PASSIVE: " : "PASSIVE: ";
             for (int i = 0; i < abilities.Passives.Count; i++)
             {
                 line += (i > 0 ? ", " : string.Empty) + abilities.Passives[i].DisplayName;
@@ -305,17 +309,17 @@ namespace TurnBasedTactics.UI
             text.Append("<b>").Append(def.DisplayName).Append("</b>   ").Append(selected.Abilities.GetCost(slot)).Append(" AP");
             if (def.CooldownTurns > 0)
             {
-                text.Append(" · cooldown ").Append(def.CooldownTurns).Append(" giliran");
+                text.Append(" · cooldown ").Append(def.CooldownTurns).Append(" turns");
             }
 
             if (def.MaxUsesPerBattle > 0)
             {
-                text.Append(" · ").Append(def.MaxUsesPerBattle - slot.Uses).Append('/').Append(def.MaxUsesPerBattle).Append(" pakai");
+                text.Append(" · ").Append(def.MaxUsesPerBattle - slot.Uses).Append('/').Append(def.MaxUsesPerBattle).Append(" uses");
             }
 
             if (def.RangeTiles > 0f)
             {
-                text.Append("\nJangkauan ").Append(def.RangeTiles.ToString("0.#")).Append(" tile");
+                text.Append("\nRange ").Append(def.RangeTiles.ToString("0.#")).Append(" tiles");
                 if (def.AreaRadiusTiles > 0f)
                 {
                     text.Append(", radius ").Append(def.AreaRadiusTiles.ToString("0.#"));
@@ -329,7 +333,7 @@ namespace TurnBasedTactics.UI
 
             if (slot.Cooldown > 0)
             {
-                text.Append("\n<color=#ffb347>Siap lagi dalam ").Append(slot.Cooldown).Append(" giliran.</color>");
+                text.Append("\n<color=#ffb347>Ready in ").Append(slot.Cooldown).Append(" turns.</color>");
             }
             else if (!selected.Abilities.CanUse(slot, out string reason) && !string.IsNullOrEmpty(reason))
             {
@@ -411,16 +415,32 @@ namespace TurnBasedTactics.UI
                 rect.gameObject.SetActive(false);
             }
 
-            passiveText = NewText("PassiveText", barRoot, 22, TextAnchor.LowerRight);
-            RectTransform passiveRect = passiveText.rectTransform;
-            passiveRect.anchorMin = new Vector2(0f, 1f);
-            passiveRect.anchorMax = new Vector2(1f, 1f);
-            passiveRect.pivot = new Vector2(1f, 0f);
-            passiveRect.anchoredPosition = new Vector2(0f, 4f);
-            passiveRect.sizeDelta = new Vector2(0f, 30f);
-            passiveText.color = new Color(0.8f, 0.85f, 1f);
+            // Tahap 20: teks pasif di atas plat gelap (tidak lagi bertabrakan langsung dengan lantai peta).
+            // Plat melebar mengikuti teks lewat HorizontalLayoutGroup + ContentSizeFitter (layout dihitung ulang
+            // hanya saat teks berubah, bukan per frame).
+            RectTransform plate = NewRect("PassivePlate", barRoot, new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(1f, 0f),
+                new Vector2(0f, 6f), new Vector2(200f, 34f));
+            passivePlate = plate.gameObject;
+            Image plateImage = plate.gameObject.AddComponent<Image>();
+            plateImage.raycastTarget = false;
+            TacticalTheme.StylePanel(plateImage, TacticalTheme.FrameDim);
+            HorizontalLayoutGroup layout = plate.gameObject.AddComponent<HorizontalLayoutGroup>();
+            layout.padding = new RectOffset(14, 14, 4, 4);
+            layout.childAlignment = TextAnchor.MiddleRight;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = false;
+            layout.childForceExpandHeight = false;
+            ContentSizeFitter fitter = plate.gameObject.AddComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            passiveText = NewText("PassiveText", plate, 20, TextAnchor.MiddleRight);
+            passiveText.resizeTextForBestFit = false;
+            passiveText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            passiveText.verticalOverflow = VerticalWrapMode.Overflow;
+            passiveText.color = TacticalTheme.TextDim;
             passiveText.raycastTarget = true; // bisa ditekan-lama untuk info pasif
-            passiveText.gameObject.AddComponent<Outline>().effectColor = new Color(0f, 0f, 0f, 0.8f);
             passiveText.gameObject.AddComponent<LongPressTooltip>().SetProvider(DescribePassives);
         }
 
@@ -438,10 +458,10 @@ namespace TurnBasedTactics.UI
             Stretch(targetText.rectTransform, 10f);
 
             confirmButton = NewButton("AbilityConfirm", panel, new Vector2(1f, 0f), new Vector2(-24f, 24f), new Vector2(320f, 190f), confirmColor,
-                "PAKAI", 42, out confirmText);
+                "USE", 42, out confirmText);
             confirmButton.onClick.AddListener(() => abilityActions?.ConfirmPreview());
             cancelButton = NewButton("AbilityCancel", panel, Vector2.zero, new Vector2(24f, 24f), new Vector2(260f, 150f), cancelColor,
-                "BATAL", 38, out _);
+                "CANCEL", 38, out _);
             cancelButton.onClick.AddListener(() => abilityActions?.Cancel());
             targetPanel.SetActive(false);
         }

@@ -82,6 +82,9 @@ namespace TurnBasedTactics.Abilities
                 UnitRimStyle.Apply(root, enemy);
             }
 
+            // Tahap 20 Pass 2: bayangan kontak di kaki (root berpivot di tengah badan → lantai di y lokal −1).
+            ContactShadow.AttachTo(root.transform, 1.35f);
+
             root.SetActive(true);
             return unit;
         }
