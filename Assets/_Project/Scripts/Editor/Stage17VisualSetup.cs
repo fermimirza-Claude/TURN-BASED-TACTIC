@@ -28,8 +28,9 @@ namespace TurnBasedTactics.EditorTools
         private const string PlaceholderFolder = "Assets/_Project/Art/Placeholder";
         private const string VfxFolder = "Assets/_Project/Art/VFX";
         private const string VisualFolder = "Assets/_Project/ScriptableObjects/Visuals";
-        private const string AtlasPath = PaletteFolder + "/PAL_Units.png";
-        private const string RegistryPath = "Assets/_Project/ScriptableObjects/Strategy/UnitRegistry.asset";
+        internal const string AtlasPath = PaletteFolder + "/PAL_Units.png";
+        internal const string SurfaceAtlasPath = PaletteFolder + "/PAL_Surface.png";
+        internal const string RegistryPath = "Assets/_Project/ScriptableObjects/Strategy/UnitRegistry.asset";
         private const string MutationFolder = "Assets/_Project/ScriptableObjects/Strategy/Mutations";
 
         private const int Cell = 16;
@@ -156,7 +157,7 @@ namespace TurnBasedTactics.EditorTools
         // Palet
         // ------------------------------------------------------------------
 
-        private static List<UnitClassDefinition> CollectClasses(UnitRegistry registry)
+        internal static List<UnitClassDefinition> CollectClasses(UnitRegistry registry)
         {
             List<UnitClassDefinition> classes = new List<UnitClassDefinition>(10);
             for (int i = 0; i < registry.RecruitableClasses.Count; i++)
@@ -171,7 +172,7 @@ namespace TurnBasedTactics.EditorTools
             return classes;
         }
 
-        private static Texture2D WritePaletteAtlas(List<UnitClassDefinition> classes)
+        internal static Texture2D WritePaletteAtlas(List<UnitClassDefinition> classes)
         {
             Texture2D texture = new Texture2D(Size, Size, TextureFormat.RGBA32, false);
             for (int row = 0; row < ClassPalette.Rows; row++)
@@ -208,23 +209,107 @@ namespace TurnBasedTactics.EditorTools
             return AssetDatabase.LoadAssetAtPath<Texture2D>(AtlasPath);
         }
 
-        /// <summary>Kolom: 0 kulit, 1 kain kelas, 2 kain gelap, 3 armor, 4 logam, 5 kulit/strap, 6 visor, 7 aksen, 8-15 ramp abu.</summary>
+        /// <summary>
+        /// Kolom: 0 kulit, 1 kain, 2 kain gelap, 3 armor, 4 logam, 5 kulit/strap, 6 visor (emisi), 7 aksen kelas,
+        /// 8-15 ramp abu kecuali 10 = cahaya (emisi: lampu taktis warna kelas / racun hijau alien) dan 12 = logam senjata.
+        /// v3 (palet taktis): kain & armor didominasi warna militer gelap, warna kelas hanya sebagai tint (kontras dengan
+        /// lantai terang), sedangkan aksen (bahu, garis helm) memakai versi jenuh dan terang dari warna kelas.
+        /// </summary>
         private static Color SwatchColor(int column, Color classColor, bool alien)
+        {
+            Color.RGBToHSV(classColor, out float hue, out float saturation, out float value);
+            Color accent = Color.HSVToRGB(hue, Mathf.Max(saturation, 0.8f), Mathf.Max(value, 0.95f));
+            Color gunMetal = new Color(0.22f, 0.23f, 0.26f);
+
+            if (alien)
+            {
+                switch (column)
+                {
+                    case 0: return new Color(0.62f, 0.42f, 0.55f);
+                    case 1: return classColor;
+                    case 2: return classColor * 0.55f + new Color(0f, 0f, 0f, 0.45f);
+                    case 3: return new Color(0.26f, 0.2f, 0.32f);   // chitin ungu tua (mengilap lewat peta permukaan)
+                    case 4: return new Color(0.48f, 0.5f, 0.54f);
+                    case 5: return new Color(0.24f, 0.19f, 0.14f);
+                    case 6: return new Color(1f, 0.85f, 0.2f);       // mata kuning menyala
+                    case 7: return Color.Lerp(classColor, Color.white, 0.35f);
+                    case 10: return new Color(0.45f, 1f, 0.2f);      // racun hijau menyala
+                    case 12: return gunMetal;
+                }
+            }
+            else
+            {
+                switch (column)
+                {
+                    case 0: return new Color(0.93f, 0.76f, 0.62f);
+                    case 1: return Color.Lerp(new Color(0.34f, 0.37f, 0.31f), classColor, 0.35f);
+                    case 2: return Color.Lerp(new Color(0.2f, 0.22f, 0.19f), classColor, 0.15f);
+                    case 3: return Color.Lerp(new Color(0.42f, 0.44f, 0.46f), classColor, 0.28f);
+                    case 4: return new Color(0.48f, 0.5f, 0.54f);
+                    case 5: return new Color(0.36f, 0.28f, 0.2f);
+                    case 6: return Color.Lerp(new Color(0.3f, 0.9f, 1f), classColor, 0.25f);
+                    case 7: return accent;
+                    case 10: return Color.Lerp(accent, Color.white, 0.35f);
+                    case 12: return gunMetal;
+                }
+            }
+
+            float grey = Mathf.Lerp(0.1f, 0.95f, (column - 8) / 7f);
+            return new Color(grey, grey, grey);
+        }
+
+        /// <summary>Nilai permukaan per kolom: R metallic, G smoothness, B emission mask (lihat TBT_Toon _SURFACE_MAP).</summary>
+        private static Color SurfaceValue(int column, bool alien)
         {
             switch (column)
             {
-                case 0: return alien ? new Color(0.62f, 0.42f, 0.55f) : new Color(0.93f, 0.76f, 0.62f);
-                case 1: return classColor;
-                case 2: return classColor * 0.55f + new Color(0f, 0f, 0f, 0.45f);
-                case 3: return alien ? new Color(0.3f, 0.22f, 0.35f) : Color.Lerp(classColor, new Color(0.85f, 0.88f, 0.92f), 0.55f);
-                case 4: return new Color(0.5f, 0.53f, 0.58f);
-                case 5: return new Color(0.42f, 0.28f, 0.18f);
-                case 6: return alien ? new Color(1f, 0.85f, 0.2f) : new Color(0.35f, 0.95f, 1f);
-                case 7: return Color.Lerp(classColor, Color.white, 0.35f);
-                default:
-                    float grey = Mathf.Lerp(0.1f, 0.95f, (column - 8) / 7f);
-                    return new Color(grey, grey, grey);
+                case 0: return alien ? new Color(0f, 0.45f, 0f) : new Color(0f, 0.25f, 0f);   // kulit / kulit alien basah
+                case 1: return alien ? new Color(0f, 0.4f, 0f) : new Color(0f, 0.1f, 0f);     // kain matte
+                case 2: return alien ? new Color(0f, 0.3f, 0f) : new Color(0f, 0.1f, 0f);
+                case 3: return alien ? new Color(0.1f, 0.75f, 0f) : new Color(0.3f, 0.55f, 0f); // chitin mengilap / pelat
+                case 4: return new Color(0.9f, 0.7f, 0f);                                     // logam
+                case 5: return new Color(0f, 0.3f, 0f);                                       // kulit/strap
+                case 6: return new Color(0.2f, 0.9f, 1f);                                     // visor/goggle: kaca + emisi
+                case 7: return new Color(0.2f, 0.45f, 0f);                                    // aksen cat
+                case 10: return new Color(0f, 0.5f, 1f);                                      // lampu / racun menyala
+                case 12: return new Color(0.95f, 0.8f, 0f);                                   // laras senjata
+                default: return new Color(0.1f, 0.35f, 0f);
             }
+        }
+
+        /// <summary>Atlas kedua (linear, tata letak sama dengan PAL_Units) untuk metallic/smoothness/emisi.</summary>
+        internal static Texture2D WriteSurfaceAtlas()
+        {
+            Texture2D texture = new Texture2D(Size, Size, TextureFormat.RGBA32, false, true);
+            for (int row = 0; row < ClassPalette.Rows; row++)
+            {
+                bool alienRow = row == ClassPalette.AlienRow;
+                for (int column = 0; column < ClassPalette.Rows; column++)
+                {
+                    Color value = SurfaceValue(column, alienRow);
+                    for (int y = 0; y < Cell; y++)
+                    {
+                        for (int x = 0; x < Cell; x++)
+                        {
+                            texture.SetPixel(column * Cell + x, row * Cell + y, value);
+                        }
+                    }
+                }
+            }
+
+            File.WriteAllBytes(SurfaceAtlasPath, texture.EncodeToPNG());
+            Object.DestroyImmediate(texture);
+            AssetDatabase.ImportAsset(SurfaceAtlasPath);
+
+            TextureImporter importer = (TextureImporter)AssetImporter.GetAtPath(SurfaceAtlasPath);
+            importer.textureType = TextureImporterType.Default;
+            importer.sRGBTexture = false;                  // data, bukan warna
+            importer.filterMode = FilterMode.Point;
+            importer.mipmapEnabled = false;
+            importer.wrapMode = TextureWrapMode.Clamp;
+            importer.textureCompression = TextureImporterCompression.Uncompressed;
+            importer.SaveAndReimport();
+            return AssetDatabase.LoadAssetAtPath<Texture2D>(SurfaceAtlasPath);
         }
 
         private static Material PaletteMaterial(Texture2D atlas, int column, string name)

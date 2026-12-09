@@ -3,6 +3,7 @@ using System.IO;
 using TurnBasedTactics.Abilities;
 using TurnBasedTactics.Boss;
 using TurnBasedTactics.Data;
+using TurnBasedTactics.Strategy;
 using TurnBasedTactics.Visuals;
 using UnityEditor;
 using UnityEngine;
@@ -17,13 +18,17 @@ namespace TurnBasedTactics.EditorTools
     ///  3. VP_Alien: 5 bagian mutasi MUT_* di socket Crabman.
     ///  4. BOSS_BroodQueen: model per organ (visualPrefab) — primitive tetap jadi hitbox.
     ///  5. UD_AutoTurret: profil VP_Turret dengan model DEP_AutoTurret.
+    ///  v3 (kualitas rilis): palet taktis PAL_Units ditulis ulang dari UnitRegistry + atlas permukaan PAL_Surface
+    ///     (metallic/smoothness/emisi) dipasang ke M_Palette_Model (keyword _SURFACE_MAP) — tetap satu material.
+    ///     Model dasar di Art/Models (SK_Soldier_Base pose siap tempur, SK_Crabman, WPN_AssaultRifle) ikut diimpor ulang.
     /// Pencarian aset pakai nama file (FindAssets), jadi tidak bergantung folder SO. Aman diulang.
     /// Otomatis sekali (penanda .stage17d_done) begitu folder Production berisi FBX; manual lewat menu.
     /// </summary>
     [InitializeOnLoad]
     public static class Stage17dProductionSetup
     {
-        private const string MarkerPath = "Assets/_Project/Scenes/.stage17d_done";
+        private const string MarkerPath = "Assets/_Project/Scenes/.stage17d3_done";   // v3: penanda baru → jalan ulang sekali
+        private const string ModelRootFolder = "Assets/_Project/Art/Models";
         private const string AutoRunSessionKey = "TBT_Stage17dAutoRunChecked";
         private const string ProductionFolder = "Assets/_Project/Art/Models/Production";
         private const string AtlasPath = "Assets/_Project/Art/Palette/PAL_Units.png";
@@ -85,6 +90,18 @@ namespace TurnBasedTactics.EditorTools
         [MenuItem("Tools/Turn Based Tactics/Setup Tahap 17d (Aset Produksi)")]
         private static void Build()
         {
+            // 0. Palet taktis + atlas permukaan (v3)
+            UnitRegistry registry = AssetDatabase.LoadAssetAtPath<UnitRegistry>(Stage17VisualSetup.RegistryPath);
+            if (registry != null)
+            {
+                Stage17VisualSetup.WritePaletteAtlas(Stage17VisualSetup.CollectClasses(registry));
+            }
+            else
+            {
+                Debug.LogWarning("[Stage17d] UnitRegistry tidak ditemukan; palet lama dipakai.");
+            }
+
+            Texture2D surfaceAtlas = Stage17VisualSetup.WriteSurfaceAtlas();
             Texture2D atlas = AssetDatabase.LoadAssetAtPath<Texture2D>(AtlasPath);
             if (atlas == null || !AssetDatabase.IsValidFolder(ProductionFolder))
             {
@@ -94,8 +111,10 @@ namespace TurnBasedTactics.EditorTools
 
             // 1. Import setting
             Material material = Stage17cModelSetup.CreatePaletteMaterial(atlas);
+            ApplySurface(material, surfaceAtlas);
             int imported = 0;
-            foreach (string guid in AssetDatabase.FindAssets("t:Model", new[] { ProductionFolder }))
+            // Rekursif: model dasar (Art/Models) + aset produksi (Art/Models/Production).
+            foreach (string guid in AssetDatabase.FindAssets("t:Model", new[] { ModelRootFolder }))
             {
                 Stage17cModelSetup.ConfigureImporter(AssetDatabase.GUIDToAssetPath(guid), material);
                 imported++;
@@ -243,6 +262,23 @@ namespace TurnBasedTactics.EditorTools
         }
 
         /// <summary>Cari aset berdasarkan nama file persis (FindAssets mencocokkan sebagian nama).</summary>
+        /// <summary>Atlas permukaan + kekuatan spekular/emisi pada material model palet (varian runtime per baris ikut menyalin).</summary>
+        private static void ApplySurface(Material material, Texture2D surfaceAtlas)
+        {
+            if (surfaceAtlas == null || !material.HasProperty("_SurfaceMap"))
+            {
+                Debug.LogWarning("[Stage17d] Shader TBT/Toon belum punya _SurfaceMap; material tetap tanpa metallic/emisi.");
+                return;
+            }
+
+            material.SetTexture("_SurfaceMap", surfaceAtlas);
+            material.SetFloat("_UseSurfaceMap", 1f);
+            material.EnableKeyword("_SURFACE_MAP");
+            material.SetFloat("_SpecStrength", 0.9f);
+            material.SetFloat("_EmissionStrength", 2.6f);
+            EditorUtility.SetDirty(material);
+        }
+
         private static T FindAsset<T>(string fileName) where T : Object
         {
             foreach (string guid in AssetDatabase.FindAssets($"{fileName} t:{typeof(T).Name}"))
