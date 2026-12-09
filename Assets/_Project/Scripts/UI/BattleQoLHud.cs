@@ -23,6 +23,7 @@ namespace TurnBasedTactics.UI
         private Button speedButton;
         private Text speedLabel;
         private Button undoButton;
+        private Text graphicsLabel;
         private Text shootableLabel;
         private UnitActionSystem actionSystem;
 
@@ -34,6 +35,12 @@ namespace TurnBasedTactics.UI
 
             speedButton = NewButton("SpeedToggle", parent, new Vector2(0f, 1f), new Vector2(120f, -165f), new Vector2(200f, 90f), ButtonColor, string.Empty, 30, out speedLabel);
             speedButton.onClick.AddListener(BattleSpeed.Toggle);
+
+            // Preset grafis (Tahap 19): RENDAH/SEDANG/TINGGI, tersimpan di PlayerPrefs.
+            Button graphicsButton = NewButton("GraphicsToggle", parent, new Vector2(0f, 1f), new Vector2(340f, -165f), new Vector2(220f, 90f), ButtonColor, string.Empty, 26, out graphicsLabel);
+            graphicsButton.onClick.AddListener(TurnBasedTactics.Visuals.GraphicsQuality.Cycle);
+            TurnBasedTactics.Visuals.GraphicsQuality.OnChanged += HandleGraphicsChanged;
+            HandleGraphicsChanged(TurnBasedTactics.Visuals.GraphicsQuality.Level);
 
             undoButton = NewButton("UndoMove", parent, new Vector2(0f, 0f), new Vector2(140f, 340f), new Vector2(240f, 95f), UndoColor, "UNDO GERAK", 30, out _);
             undoButton.onClick.AddListener(() => actionSystem?.TryUndoMove());
@@ -76,6 +83,7 @@ namespace TurnBasedTactics.UI
 
             CombatPreviewVisual.OnShootableCountChanged -= HandleShootableCount;
             BattleSpeed.OnChanged -= HandleSpeedChanged;
+            TurnBasedTactics.Visuals.GraphicsQuality.OnChanged -= HandleGraphicsChanged;
             if (TurnSystem.Instance != null)
             {
                 TurnSystem.Instance.OnPhaseChanged -= HandlePhaseChanged;
@@ -142,6 +150,11 @@ namespace TurnBasedTactics.UI
             rect.anchoredPosition = position;
             rect.sizeDelta = size;
             return rect;
+        }
+
+        private void HandleGraphicsChanged(int level)
+        {
+            graphicsLabel.text = "GFX\n" + TurnBasedTactics.Visuals.GraphicsQuality.LevelName;
         }
     }
 }

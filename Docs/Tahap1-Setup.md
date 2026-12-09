@@ -664,3 +664,32 @@ Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit
 - Menu **Setup Tahap 17c (Model Prototipe)**: import setting FBX, remap material `M_Palette` → `M_Palette_Model` (TBT/Toon + atlas), pasang ke `VP_Humanoid` (model + senapan default) dan `VP_Alien`.
 - Uji socket di pertempuran: **M** penanda sumbu socket, **H/J/K** ganti helm/ransel/senjata unit terpilih (Editor). Detail + checklist ekspor FBX: `Docs/BlenderToUnity_Guide.md` bagian 9.
 - Hasil: socket depan (+Z) searah dada & laras, warna kelas dari palet benar, Crabman memakai baris alien, limb hancur menyembunyikan mesh, autopilot menang giliran 3, 0 error.
+
+---
+
+# Tahap 19 — Build Android + polish mobile
+
+## Setup
+1. Pasang modul **Android Build Support** (+ OpenJDK, Android SDK & NDK) untuk Unity 6000.6.11f1 lewat Unity Hub > Installs > ⚙ > Add Modules.
+2. **Tools > Turn Based Tactics > Setup Tahap 19 (Android)**: package `com.tbt.turnbasedtactics`, IL2CPP + ARM64, minSdk 26, Vulkan lalu OpenGLES3, landscape kiri/kanan, stripping Low, render di luar safe area (HUD dijaga SafeAreaFitter), scene build: Geoscape (0) + Battle_Test (1). Console menulis apakah modul Android sudah ada.
+3. **Build APK (Development)** → `Builds/Android/TBT_dev.apk` (Development Build + Autoconnect Profiler). **Build APK (Release)** → `TBT_release.apk` (debug keystore; ganti keystore sendiri sebelum Play Store, dan pakai AAB). Ringkasan di `Logs/BuildReport.txt`.
+4. Pasang ke HP: aktifkan USB debugging, lalu `adb install -r Builds/Android/TBT_dev.apk` (atau salin APK ke HP).
+
+## Alat uji di HP
+- **PerfOverlay** (Development Build & Editor): FPS rata-rata, frame terburuk, RAM dialokasikan/dicadangkan, heap managed, preset grafis, resolusi. HP: ketuk 3 jari untuk tampil/sembunyi. Editor: F10. Warna teks kuning/merah bila FPS di bawah target.
+- **Preset grafis** (`GraphicsQuality`, tombol **GFX** di HUD pertempuran, tersimpan di PlayerPrefs):
+
+| Preset | Render scale | Bayangan | Bloom/Vignette/HDR | FPS |
+|---|---|---|---|---|
+| RENDAH | 0.7 | mati | mati | 30 |
+| SEDANG | 0.85 | 25 m | aktif | 30 |
+| TINGGI | 1.0 | 40 m | aktif | 60 |
+
+  Default pertama dipilih dari RAM HP (≤3 GB rendah, ≤6 GB sedang). Pipeline asset & volume profile disalin saat runtime, jadi file aset tidak berubah.
+
+## Polish HUD
+- Tombol TUTORIAL di Geoscape pindah ke kiri bawah di atas MARKAS (dulu menimpa banner darurat di kiri atas).
+
+## Yang diukur di HP (isi setelah uji)
+- FPS di peta 48×48 malam + fog, 8 vs 12 unit, tiap preset.
+- RAM puncak (target < 1 GB di HP 4 GB), suhu setelah 15 menit.
