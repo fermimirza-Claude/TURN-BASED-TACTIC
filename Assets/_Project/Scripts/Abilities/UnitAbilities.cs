@@ -409,6 +409,33 @@ namespace TurnBasedTactics.Abilities
 
         public bool HasStatus(StatusEffectDefinition definition) => IndexOfStatus(definition) >= 0;
 
+        /// <summary>Restore auto-save: pasang status lalu set sisa durasinya.</summary>
+        public void RestoreStatus(StatusEffectDefinition definition, int remaining)
+        {
+            if (ApplyStatus(definition, null))
+            {
+                int index = IndexOfStatus(definition);
+                if (index >= 0)
+                {
+                    statuses[index].Remaining = Mathf.Max(1, remaining);
+                }
+            }
+        }
+
+        /// <summary>Restore auto-save: cooldown & jumlah pakai skill aktif berdasarkan nama asset.</summary>
+        public void RestoreCooldown(string abilityName, int cooldown, int uses)
+        {
+            for (int i = 0; i < actives.Count; i++)
+            {
+                if (actives[i].Definition != null && actives[i].Definition.name == abilityName)
+                {
+                    actives[i].Cooldown = cooldown;
+                    actives[i].Uses = uses;
+                    return;
+                }
+            }
+        }
+
         private int IndexOfStatus(StatusEffectDefinition definition)
         {
             for (int i = 0; i < statuses.Count; i++)

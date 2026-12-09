@@ -190,6 +190,20 @@ namespace TurnBasedTactics.Abilities
             return unit;
         }
 
+        /// <summary>Spawn di tile tertentu (lanjut dari auto-save). Tidak mengurangi item musuh (inventori dipulihkan terpisah).</summary>
+        public Unit SpawnUnitAt(UnitDefinition definition, bool enemy, GridPosition tile, string unitName)
+        {
+            if (definition == null)
+            {
+                return null;
+            }
+
+            usedTiles.Add(tile);
+            Unit unit = UnitFactory.CreateSoldier(definition, enemy, tile, unitName, transform);
+            unit.transform.rotation = Quaternion.LookRotation(enemy ? Vector3.back : Vector3.forward);
+            return unit;
+        }
+
         private Unit Spawn(UnitDefinition definition, bool enemy, Vector2Int rows, string unitName)
         {
             if (!TryPickTile(rows, out GridPosition tile))

@@ -25,7 +25,23 @@ namespace TurnBasedTactics.Strategy
         [SerializeField] private ItemDefinition bonusGrenade;
         [SerializeField] private ItemDefinition bonusMedkit;
 
+        [Tooltip("Semua status effect (untuk memulihkan status dari auto-save pertempuran, Tahap 15).")]
+        [SerializeField] private TurnBasedTactics.Abilities.StatusEffectDefinition[] statusEffects = new TurnBasedTactics.Abilities.StatusEffectDefinition[0];
+
         private Dictionary<string, UnitDefinition> lookup;
+
+        public TurnBasedTactics.Abilities.StatusEffectDefinition FindStatus(string assetName)
+        {
+            for (int i = 0; i < statusEffects.Length; i++)
+            {
+                if (statusEffects[i] != null && statusEffects[i].name == assetName)
+                {
+                    return statusEffects[i];
+                }
+            }
+
+            return null;
+        }
 
         public ItemDefinition BonusGrenade => bonusGrenade;
         public ItemDefinition BonusMedkit => bonusMedkit;

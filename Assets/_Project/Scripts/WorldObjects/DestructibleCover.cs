@@ -38,6 +38,36 @@ namespace TurnBasedTactics.WorldObjects
         private int maxForStage;
 
         public int HitPoints => currentHitPoints;
+
+        /// <summary>Kunci stabil untuk auto-save (nama parent/objek + urutan sibling).</summary>
+        public string SaveKey => WorldObjectKeys.Of(transform);
+
+        /// <summary>
+        /// Pulihkan kondisi dari auto-save: aktif/tidak, jenis cover, HP. Full→Half memotong tinggi seperti saat runtuh.
+        /// Pemanggil menjalankan LevelGrid.ScanObstacles sekali setelah semua objek dipulihkan.
+        /// </summary>
+        public void RestoreState(bool active, CoverType type, int hp)
+        {
+            if (!active)
+            {
+                gameObject.SetActive(false);
+                return;
+            }
+
+            if (type == CoverType.Half && cover.CoverType == CoverType.Full)
+            {
+                Vector3 scale = transform.localScale;
+                float oldHeight = scale.y;
+                scale.y = oldHeight * 0.5f;
+                transform.localScale = scale;
+                transform.position -= new Vector3(0f, oldHeight * 0.25f, 0f);
+                cover.SetCoverType(CoverType.Half);
+                maxForStage = halfHitPoints;
+            }
+
+            currentHitPoints = Mathf.Clamp(hp, 1, maxForStage);
+            ApplyTint();
+        }
         public CoverType CoverType => cover != null ? cover.CoverType : CoverType.None;
 
         internal static void RaiseDamaged(Vector3 position, int amount, bool destroyed) =>

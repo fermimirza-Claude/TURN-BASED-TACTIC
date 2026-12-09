@@ -157,6 +157,17 @@ namespace TurnBasedTactics.Units
             }
         }
 
+        /// <summary>Set armor absolut satu bagian (restore auto-save, setelah pasif OnBattleStart).</summary>
+        public void SetArmor(BodyPartType type, int value)
+        {
+            int index = (int)type;
+            if (hasPart[index])
+            {
+                armor[index] = Mathf.Max(0, value);
+                OnLimbsChanged?.Invoke(this);
+            }
+        }
+
         /// <summary>Tambah armor satu bagian (mutasi alien). Dipanggil setelah Awake.</summary>
         public void AddArmor(BodyPartType type, int amount)
         {

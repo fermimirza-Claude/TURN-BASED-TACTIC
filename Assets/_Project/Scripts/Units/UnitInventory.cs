@@ -1,4 +1,5 @@
 using System;
+using UnityEngine;
 using System.Collections.Generic;
 using TurnBasedTactics.Data;
 
@@ -95,6 +96,42 @@ namespace TurnBasedTactics.Units
             }
 
             OnAnyInventoryChanged?.Invoke(owner);
+        }
+
+        /// <summary>Set jumlah charge absolut (restore auto-save). Item yang belum ada dibuatkan slot.</summary>
+        public void SetCharges(ItemDefinition item, int count)
+        {
+            if (item == null)
+            {
+                return;
+            }
+
+            int slot = items.IndexOf(item);
+            if (slot < 0)
+            {
+                items.Add(item);
+                charges.Add(Mathf.Max(0, count));
+            }
+            else
+            {
+                charges[slot] = Mathf.Max(0, count);
+            }
+
+            OnAnyInventoryChanged?.Invoke(owner);
+        }
+
+        /// <summary>Cari item di slot berdasarkan nama asset (restore auto-save).</summary>
+        public ItemDefinition FindByName(string assetName)
+        {
+            for (int i = 0; i < items.Count; i++)
+            {
+                if (items[i] != null && items[i].name == assetName)
+                {
+                    return items[i];
+                }
+            }
+
+            return null;
         }
 
         public bool TryConsume(ItemDefinition item)

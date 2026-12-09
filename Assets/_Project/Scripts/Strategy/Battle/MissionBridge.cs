@@ -7,6 +7,8 @@ using TurnBasedTactics.Combat;
 using TurnBasedTactics.Core;
 using TurnBasedTactics.Data;
 using TurnBasedTactics.Debugging;
+using TurnBasedTactics.Grid;
+using TurnBasedTactics.Persistence;
 using TurnBasedTactics.UI;
 using TurnBasedTactics.Units;
 using UnityEngine;
@@ -43,6 +45,10 @@ namespace TurnBasedTactics.Strategy
         private readonly Dictionary<int, int[]> limbsAtDeath = new Dictionary<int, int[]>(8);
 
         private MissionRequest request;
+        private BattleSaveData resumeSave;
+        private readonly List<KeyValuePair<Unit, UnitSaveData>> restoredUnits = new List<KeyValuePair<Unit, UnitSaveData>>(24);
+        /// <summary>Prajurit yang sudah tumbang sebelum auto-save yang dilanjutkan (tidak punya Unit di scene).</summary>
+        private readonly List<FallenSoldierData> fallenFromSave = new List<FallenSoldierData>(4);
         private GameSessionData session;
         private bool active;
         private bool resultWritten;
@@ -72,6 +78,17 @@ namespace TurnBasedTactics.Strategy
 
             request = session.pendingMission;
             active = true;
+
+            // Tahap 15: auto-save giliran milik misi INI → lanjutkan; save milik misi lain dibuang.
+            if (BattleSaveSystem.TryLoad(out BattleSaveData save) && save.missionSeed == request.seed)
+            {
+                resumeSave = save;
+            }
+            else
+            {
+                BattleSaveSystem.Delete();
+            }
+
             provider = new Provider(this);
             SquadSpawner.Provider = provider;
         }
@@ -102,6 +119,12 @@ namespace TurnBasedTactics.Strategy
                 TurnSystem.Instance.OnBattleEnded += HandleBattleEnded;
             }
 
+            if (TurnSystem.Instance != null)
+            {
+                TurnSystem.Instance.OnPhaseStartResolved += HandlePhaseStartResolved;
+            }
+
+            StartCoroutine(resumeSave != null ? FinishResume() : InitialAutoSave());
             BuildRetreatButton();
             if (hud != null)
             {
@@ -131,6 +154,7 @@ namespace TurnBasedTactics.Strategy
             autoPilot = gameObject.AddComponent<EnemyAI>();
             LayerMask mask = enemyAITemplate != null ? enemyAITemplate.ProjectileMask : (LayerMask)((1 << 6) | (1 << 7) | (1 << 8));
             autoPilot.Configure(false, false, autoPilotProfile, null, mask, 0.1f);
+            BattleSpeed.ExternalControl = true; // auto-pilot memegang timeScale
             Time.timeScale = autoPilotTimeScale;
             TurnSystem.Instance.OnPhaseChanged += HandleAutoPilotPhase;
             Debug.Log("[Mission] Auto-pilot AKTIF (F9).");
@@ -189,6 +213,7 @@ namespace TurnBasedTactics.Strategy
             if (TurnSystem.Instance != null)
             {
                 TurnSystem.Instance.OnBattleEnded -= HandleBattleEnded;
+                TurnSystem.Instance.OnPhaseStartResolved -= HandlePhaseStartResolved;
             }
         }
 
@@ -203,6 +228,11 @@ namespace TurnBasedTactics.Strategy
             {
                 Debug.LogError("[Mission] GeoscapeConfig.unitRegistry kosong; memakai squad acak.", this);
                 return false;
+            }
+
+            if (resumeSave != null)
+            {
+                return SpawnFromSave(spawner, composition);
             }
 
             System.Random random = new System.Random(request.seed);
@@ -484,6 +514,142 @@ namespace TurnBasedTactics.Strategy
             ReturnToGeoscape();
         }
 
+        // ------------------------------------------------------------------
+        // Auto-save giliran (Tahap 15)
+        // ------------------------------------------------------------------
+
+        private void HandlePhaseStartResolved(TurnPhase phase)
+        {
+            if (phase == TurnPhase.Player)
+            {
+                AutoSave();
+            }
+        }
+
+        private IEnumerator InitialAutoSave()
+        {
+            // Tunggu semua Start (pasif OnBattleStart) selesai supaya snapshot giliran 1 sudah lengkap.
+            yield return null;
+            yield return null;
+            AutoSave();
+        }
+
+        private void AutoSave()
+        {
+            if (!active || resultWritten || TurnSystem.Instance == null || TurnSystem.Instance.BattleEnded)
+            {
+                return;
+            }
+
+            BattleSaveData data = BattleStateSerializer.Capture(request.seed, TurnSystem.Instance.TurnNumber,
+                unit => soldierByUnit.TryGetValue(unit, out int id) ? id : -1,
+                unit => soldierByUnit.TryGetValue(unit, out int id) && killsBySoldier.TryGetValue(id, out int kills) ? kills : 0);
+            // Prajurit yang sudah tumbang tidak ikut di Capture (unitnya mati), jadi dicatat terpisah: tanpa ini
+            // prajurit tumbang "hidup lagi" di roster bila misi dilanjutkan dari save.
+            data.fallen.AddRange(fallenFromSave);
+            foreach (KeyValuePair<Unit, int> pair in soldierByUnit)
+            {
+                if (pair.Key != null && !pair.Key.IsDead)
+                {
+                    continue;
+                }
+
+                data.fallen.Add(new FallenSoldierData
+                {
+                    soldierId = pair.Value,
+                    kills = killsBySoldier.TryGetValue(pair.Value, out int fallenKills) ? fallenKills : 0,
+                    limbHitPoints = limbsAtDeath.TryGetValue(pair.Value, out int[] limbs) ? limbs : new int[5]
+                });
+            }
+
+            data.tactics = tactics;
+            if (BattleSaveSystem.Save(data))
+            {
+                Debug.Log($"[Mission] Auto-save giliran {data.turn}: {data.units.Count} unit, {data.worldObjects.Count} objek.");
+            }
+        }
+
+        /// <summary>Spawn dari auto-save: posisi & HP sebelum Start, sisanya satu frame kemudian.</summary>
+        private bool SpawnFromSave(SquadSpawner spawner, StringBuilder composition)
+        {
+            UnitRegistry registry = config.unitRegistry;
+            restoredUnits.Clear();
+            composition.Append("LANJUT giliran ").Append(resumeSave.turn).Append(": ");
+            for (int i = 0; i < resumeSave.units.Count; i++)
+            {
+                UnitSaveData save = resumeSave.units[i];
+                UnitDefinition definition = registry.Resolve(save.definitionKey);
+                if (definition == null)
+                {
+                    Debug.LogWarning($"[Mission] Definisi '{save.definitionKey}' tidak ditemukan saat melanjutkan; unit dilewati.");
+                    continue;
+                }
+
+                Unit unit = spawner.SpawnUnitAt(definition, save.enemy, new GridPosition(save.x, save.z), save.name);
+                if (unit == null)
+                {
+                    continue;
+                }
+
+                BattleStateSerializer.ApplyPreStart(unit, save);
+                SoldierRecord soldier = save.soldierId >= 0 ? session.FindSoldier(save.soldierId) : null;
+                if (soldier != null && !save.enemy)
+                {
+                    ApplyProgression(unit, soldier, registry);
+                    soldierByUnit[unit] = soldier.id;
+                    killsBySoldier[soldier.id] = save.kills;
+                }
+                else if (save.enemy && definition == registry.AlienBaseUnit)
+                {
+                    ApplyMutations(unit);
+                }
+
+                restoredUnits.Add(new KeyValuePair<Unit, UnitSaveData>(unit, save));
+                composition.Append(i > 0 ? ", " : string.Empty).Append(save.name);
+            }
+
+            fallenFromSave.Clear();
+            if (resumeSave.fallen != null)
+            {
+                fallenFromSave.AddRange(resumeSave.fallen);
+            }
+
+            if (resumeSave.tactics != null)
+            {
+                // Salin nilai (field tactics readonly dan dipakai event handler) — sekali saat resume, alokasi tak masalah.
+                JsonUtility.FromJsonOverwrite(JsonUtility.ToJson(resumeSave.tactics), tactics);
+            }
+
+            if (TurnSystem.Instance != null)
+            {
+                TurnSystem.Instance.RestoreTurnNumber(resumeSave.turn);
+            }
+
+            return restoredUnits.Count > 0;
+        }
+
+        private IEnumerator FinishResume()
+        {
+            // Dua frame: unit dibuat di SquadSpawner.Start (urutan Start antar objek tidak dijamin), lalu Unit.Start
+            // & pasif OnBattleStart berjalan sebelum frame berikutnya.
+            yield return null;
+            yield return null;
+            UnitRegistry registry = config.unitRegistry;
+            for (int i = 0; i < restoredUnits.Count; i++)
+            {
+                BattleStateSerializer.ApplyPostStart(restoredUnits[i].Key, restoredUnits[i].Value, registry);
+            }
+
+            BattleStateSerializer.ApplyWorld(resumeSave);
+            if (hud != null)
+            {
+                hud.ShowToast($"Misi dilanjutkan dari giliran {resumeSave.turn}");
+            }
+
+            Debug.Log($"[Mission] Pertempuran dilanjutkan dari auto-save giliran {resumeSave.turn} ({restoredUnits.Count} unit).");
+            resumeSave = null;
+        }
+
         private void HandleBattleEnded(bool playerWon)
         {
             WriteResult(playerWon ? MissionOutcome.Victory : MissionOutcome.Defeat);
@@ -497,6 +663,7 @@ namespace TurnBasedTactics.Strategy
             }
 
             resultWritten = true;
+            BattleSaveSystem.Delete();
             if (retreatButton != null)
             {
                 retreatButton.gameObject.SetActive(false);
@@ -539,13 +706,28 @@ namespace TurnBasedTactics.Strategy
                 result.soldiers.Add(report);
             }
 
+            for (int i = 0; i < fallenFromSave.Count; i++)
+            {
+                FallenSoldierData fallen = fallenFromSave[i];
+                result.enemiesKilled += fallen.kills;
+                result.soldiers.Add(new SoldierMissionReport
+                {
+                    soldierId = fallen.soldierId,
+                    survived = false,
+                    hitPoints = 0,
+                    maxHitPoints = 100,
+                    kills = fallen.kills,
+                    limbHitPoints = fallen.limbHitPoints
+                });
+            }
+
             session.missionResult = result;
             session.hasMissionResult = true;
             session.hasPendingMission = false;
             GameSession.Save();
 
             string detail = $"{MissionResolver.GetMissionName(request.missionType)} — {request.nodeName}\n" +
-                            $"Prajurit selamat: {survivors}/{soldierByUnit.Count}   Kill: {result.enemiesKilled}\n" +
+                            $"Prajurit selamat: {survivors}/{result.soldiers.Count}   Kill: {result.enemiesKilled}\n" +
                             "Hadiah, XP & luka diproses di peta.";
             if (hud != null)
             {
@@ -557,13 +739,13 @@ namespace TurnBasedTactics.Strategy
 
             if (outcome == MissionOutcome.Retreat)
             {
-                Debug.Log($"[Mission] Mundur: selamat {survivors}/{soldierByUnit.Count}.");
+                Debug.Log($"[Mission] Mundur: selamat {survivors}/{result.soldiers.Count}.");
                 return;
             }
 
             Debug.Log($"[Mission] Taktik: head {tactics.headHits}/{tactics.partHits}, jauh {tactics.longRangeHits}, dekat {tactics.shortRangeHits}, " +
                       $"ledakan {tactics.explosiveDamage}, api {tactics.fireDamage}, total {tactics.totalDamage}.");
-            Debug.Log($"[Mission] Selesai: {result.outcome}, selamat {survivors}/{soldierByUnit.Count}, kill {result.enemiesKilled}, giliran {result.turns}.");
+            Debug.Log($"[Mission] Selesai: {result.outcome}, selamat {survivors}/{result.soldiers.Count}, kill {result.enemiesKilled}, giliran {result.turns}.");
         }
 
         private static int[] ReadLimbs(Unit unit)

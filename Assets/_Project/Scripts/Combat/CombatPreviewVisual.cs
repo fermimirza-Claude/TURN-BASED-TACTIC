@@ -32,6 +32,13 @@ namespace TurnBasedTactics.Combat
         [SerializeField] private Color blockedColor = new Color(1f, 0.2f, 0.2f, 0.6f);
         [SerializeField] private float lineWidth = 0.06f;
 
+        [Tooltip("Tahap 15: hanya gambar garis ke musuh yang BISA DITEMBAK (terlihat & dalam jangkauan senjata). " +
+                 "Musuh lain tidak diberi garis/label supaya layar HP tidak penuh teks.")]
+        [SerializeField] private bool onlyShootableTargets = true;
+
+        /// <summary>Parameter: jumlah musuh yang bisa ditembak dari tile fokus, true bila tile fokus = preview tujuan gerak.</summary>
+        public static event System.Action<int, bool> OnShootableCountChanged;
+
         private static readonly int ColorId = Shader.PropertyToID("_Color");
 
         private Material sharedMaterial;
@@ -121,12 +128,14 @@ namespace TurnBasedTactics.Combat
             Unit selected = actionSystem.SelectedUnit;
             if (selected == null || actionSystem.IsBusy)
             {
+                OnShootableCountChanged?.Invoke(-1, false);
                 return;
             }
 
             GridPosition focus = actionSystem.PreviewTarget ?? selected.GridPosition;
             ShowCoverShields(focus);
-            ShowLineOfSight(focus);
+            int shootable = ShowLineOfSight(focus, selected);
+            OnShootableCountChanged?.Invoke(shootable, actionSystem.PreviewTarget.HasValue);
         }
 
         private void ShowCoverShields(GridPosition tile)
@@ -160,10 +169,13 @@ namespace TurnBasedTactics.Combat
             }
         }
 
-        private void ShowLineOfSight(GridPosition fromTile)
+        /// <summary>Gambar garis LoS; mengembalikan jumlah musuh yang bisa ditembak dari 'fromTile'.</summary>
+        private int ShowLineOfSight(GridPosition fromTile, Unit shooter)
         {
             IReadOnlyList<Unit> units = Unit.AllUnits;
             Vector3 eye = lineOfSight.GetEyePosition(fromTile);
+            float maxRange = shooter != null && shooter.Weapon != null ? shooter.Weapon.MaxRange : float.MaxValue;
+            int shootable = 0;
 
             for (int i = 0; i < units.Count; i++)
             {
@@ -174,6 +186,16 @@ namespace TurnBasedTactics.Combat
                 }
 
                 VisibilityResult result = lineOfSight.Evaluate(fromTile, enemy);
+                bool inRange = Vector3.Distance(eye, enemy.transform.position) <= maxRange;
+                if (result.HasLineOfSight && inRange)
+                {
+                    shootable++;
+                }
+                else if (onlyShootableTargets)
+                {
+                    continue;
+                }
+
                 Color color = result.IsFullyVisible ? fullyVisibleColor
                     : result.HasLineOfSight ? partiallyVisibleColor
                     : blockedColor;
@@ -198,6 +220,8 @@ namespace TurnBasedTactics.Combat
                 label.color = color;
                 activeLabels.Add(label);
             }
+
+            return shootable;
         }
 
         private void LateUpdate()

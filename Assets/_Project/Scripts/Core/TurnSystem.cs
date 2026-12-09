@@ -84,6 +84,19 @@ namespace TurnBasedTactics.Core
             }
         }
 
+        /// <summary>
+        /// Lanjutkan pertempuran dari auto-save (Tahap 15): set nomor giliran sebelum pemain bertindak.
+        /// Hanya berlaku di fase Pemain sebelum ada fase yang berjalan.
+        /// </summary>
+        public void RestoreTurnNumber(int turn)
+        {
+            if (phase == TurnPhase.Player && !battleEnded && turn > 0)
+            {
+                turnNumber = turn;
+                OnTurnChanged?.Invoke(turnNumber);
+            }
+        }
+
         /// <summary>AI musuh mendaftarkan diri di sini.</summary>
         public void RegisterEnemyPhaseRunner(ITurnPhaseRunner runner)
         {

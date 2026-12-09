@@ -39,6 +39,9 @@ namespace TurnBasedTactics.Actions
         /// <summary>Aksi ditolak (mis. AP kurang, tangan hancur). Parameter: alasan untuk ditampilkan UI.</summary>
         public event Action<string> OnActionBlocked;
 
+        /// <summary>Tahap 15: true = tombol UNDO GERAK boleh ditekan.</summary>
+        public event Action<bool> OnUndoAvailabilityChanged;
+
         [SerializeField] private CameraController cameraController;
 
         [Tooltip("Geser kamera ke unit yang dipilih.")]
@@ -78,6 +81,19 @@ namespace TurnBasedTactics.Actions
         private readonly List<GridPosition> previewPath = new List<GridPosition>(64);
         private readonly List<List<GridPosition>> bands = new List<List<GridPosition>>();
 
+        // --- Undo gerak (Tahap 15)
+        private Unit undoUnit;
+        private GridPosition undoFrom;
+        private Quaternion undoRotation;
+        private int undoActionPoints;
+        private bool undoAvailable;
+        private bool moveInProgress;
+        private bool moveInterrupted;
+        private readonly HashSet<Unit> visibleBeforeMove = new HashSet<Unit>();
+        private readonly HashSet<Unit> visibleScratch = new HashSet<Unit>();
+
+        public bool CanUndoMove => undoAvailable && undoUnit != null && !undoUnit.IsDead && !isBusy && IsPlayerPhase;
+
         public Unit SelectedUnit => selectedUnit;
         public bool IsBusy => isBusy;
 
@@ -111,6 +127,12 @@ namespace TurnBasedTactics.Actions
             Unit.OnAnyUnitDied += HandleAnyUnitDied;
             Unit.OnAnyFactionChanged += HandleAnyFactionChanged;
             levelGrid.OnGridObjectChanged += HandleGridObjectChanged;
+            Unit.OnAnyUnitDamaged += HandleAnyUnitDamagedForUndo;
+            if (OverwatchSystem.Instance != null)
+            {
+                OverwatchSystem.Instance.OnReactionFired += HandleReactionFiredForUndo;
+            }
+
             if (TurnSystem.Instance != null)
             {
                 TurnSystem.Instance.OnTurnChanged += HandleTurnChanged;
@@ -130,6 +152,11 @@ namespace TurnBasedTactics.Actions
             UnitLimbs.OnAnyLimbDisabled -= HandleAnyLimbDisabled;
             Unit.OnAnyUnitDied -= HandleAnyUnitDied;
             Unit.OnAnyFactionChanged -= HandleAnyFactionChanged;
+            Unit.OnAnyUnitDamaged -= HandleAnyUnitDamagedForUndo;
+            if (OverwatchSystem.Instance != null)
+            {
+                OverwatchSystem.Instance.OnReactionFired -= HandleReactionFiredForUndo;
+            }
 
             if (levelGrid != null)
             {
@@ -275,19 +302,27 @@ namespace TurnBasedTactics.Actions
         private void ConfirmMove()
         {
             Unit unit = selectedUnit;
-            if (!unit.TrySpendActionPoints(previewActionPointCost))
+            GridPosition from = unit.GridPosition;
+            Quaternion rotation = unit.transform.rotation;
+            int cost = previewActionPointCost;
+            CollectVisibleEnemies(visibleBeforeMove);
+            if (!unit.TrySpendActionPoints(cost))
             {
                 Debug.Log("[UnitActionSystem] AP tidak cukup.");
                 return;
             }
 
-            SetBusy(true);
+            SetBusy(true); // juga membatalkan undo sebelumnya
+            moveInProgress = true;
+            moveInterrupted = false;
             gridVisual.ClearOverlay();
             gridVisual.SetSelected(null);
 
             // MoveAlongPath menyalin jalur ke buffer internal Unit, jadi previewPath aman dibersihkan.
             unit.MoveAlongPath(previewPath, () =>
             {
+                moveInProgress = false;
+                RecordUndo(unit, from, rotation, cost);
                 SetBusy(false);
                 if (selectedUnit == unit)
                 {
@@ -349,6 +384,8 @@ namespace TurnBasedTactics.Actions
                 OnActionBlocked?.Invoke(reason);
                 return false;
             }
+
+            InvalidateUndo();
 
             ClearPreview();
             RefreshReachable();
@@ -429,11 +466,143 @@ namespace TurnBasedTactics.Actions
             RefreshVisual();
         }
 
+        // ------------------------------------------------------------------
+        // Undo gerak (Tahap 15)
+        // ------------------------------------------------------------------
+
+        /// <summary>
+        /// Kembalikan gerak terakhir: unit kembali ke tile & arah semula, AP dikembalikan. Hanya bila setelah gerak itu
+        /// belum ada aksi lain, tidak ada Overwatch/damage yang terpicu selama berjalan, dan tidak ada musuh BARU yang
+        /// terlihat (informasi baru tidak boleh "diintip" lalu dibatalkan — pengganti aturan fog of war sampai Tahap 18).
+        /// </summary>
+        public bool TryUndoMove()
+        {
+            if (!CanUndoMove)
+            {
+                OnActionBlocked?.Invoke("Tidak ada gerak yang bisa dibatalkan");
+                return false;
+            }
+
+            Unit unit = undoUnit;
+            if (levelGrid.HasAnyOccupant(undoFrom) && levelGrid.GetOccupant(undoFrom) != (IGridOccupant)unit)
+            {
+                OnActionBlocked?.Invoke("Tile asal sudah terisi");
+                InvalidateUndo();
+                return false;
+            }
+
+            unit.PlaceAt(undoFrom, false);
+            unit.transform.rotation = undoRotation;
+            unit.ModifyActionPoints(undoActionPoints);
+            Debug.Log($"[UnitActionSystem] UNDO gerak '{unit.name}' kembali ke {undoFrom}, +{undoActionPoints} AP.");
+            InvalidateUndo();
+            SelectUnit(unit);
+            RefreshReachable();
+            RefreshVisual();
+            return true;
+        }
+
+        private void RecordUndo(Unit unit, GridPosition from, Quaternion rotation, int cost)
+        {
+            if (unit.IsDead || moveInterrupted)
+            {
+                return;
+            }
+
+            CollectVisibleEnemies(visibleScratch);
+            foreach (Unit enemy in visibleScratch)
+            {
+                if (!visibleBeforeMove.Contains(enemy))
+                {
+                    Debug.Log($"[UnitActionSystem] Musuh baru terlihat ({enemy.name}); undo tidak tersedia.");
+                    return;
+                }
+            }
+
+            undoUnit = unit;
+            undoFrom = from;
+            undoRotation = rotation;
+            undoActionPoints = cost;
+            undoAvailable = true;
+            OnUndoAvailabilityChanged?.Invoke(true);
+        }
+
+        private void InvalidateUndo()
+        {
+            if (!undoAvailable)
+            {
+                return;
+            }
+
+            undoAvailable = false;
+            undoUnit = null;
+            OnUndoAvailabilityChanged?.Invoke(false);
+        }
+
+        /// <summary>Musuh yang terlihat (LoS dari tile salah satu unit pemain). Hanya dipanggil saat gerak (event), bukan per frame.</summary>
+        private void CollectVisibleEnemies(HashSet<Unit> result)
+        {
+            result.Clear();
+            LineOfSightSystem los = LineOfSightSystem.Instance;
+            if (los == null)
+            {
+                return;
+            }
+
+            IReadOnlyList<Unit> units = Unit.AllUnits;
+            for (int e = 0; e < units.Count; e++)
+            {
+                Unit enemy = units[e];
+                if (!enemy.IsEnemy || enemy.IsDead)
+                {
+                    continue;
+                }
+
+                for (int p = 0; p < units.Count; p++)
+                {
+                    Unit ally = units[p];
+                    if (!ally.IsEnemy && !ally.IsDead && los.Evaluate(ally.GridPosition, enemy).HasLineOfSight)
+                    {
+                        result.Add(enemy);
+                        break;
+                    }
+                }
+            }
+        }
+
+        private void HandleAnyUnitDamagedForUndo(Unit unit, DamageInfo info)
+        {
+            if (moveInProgress)
+            {
+                moveInterrupted = true;
+            }
+            else if (undoAvailable)
+            {
+                InvalidateUndo();
+            }
+        }
+
+        private void HandleReactionFiredForUndo(Unit watcher, Unit target)
+        {
+            if (moveInProgress)
+            {
+                moveInterrupted = true;
+            }
+
+            InvalidateUndo();
+        }
+
         /// <summary>Laporkan aksi yang ditolak (toast di HUD) dari sistem aksi lain.</summary>
         public void ReportBlocked(string reason) => OnActionBlocked?.Invoke(reason);
 
         private void SetBusy(bool value)
         {
+            if (value)
+            {
+                // Aksi apa pun (gerak baru, tembak, skill, item) mengunci gerak sebelumnya.
+                InvalidateUndo();
+            }
+
             isBusy = value;
             OnBusyChanged?.Invoke(value);
         }
@@ -604,6 +773,7 @@ namespace TurnBasedTactics.Actions
 
         private void HandlePhaseChanged(TurnPhase phase)
         {
+            InvalidateUndo();
             ClearPreview();
             RefreshReachable();
             RefreshVisual();

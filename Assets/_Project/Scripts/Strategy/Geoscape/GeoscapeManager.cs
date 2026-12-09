@@ -86,6 +86,12 @@ namespace TurnBasedTactics.Strategy
                 data.missionResult = new MissionResult();
                 GameSession.Save();
             }
+            else if (data.hasPendingMission && TurnBasedTactics.Persistence.BattleSaveSystem.HasSaveFor(data.pendingMission.seed))
+            {
+                // Tahap 15: aplikasi ditutup di tengah misi, tapi ada auto-save giliran → langsung lanjutkan pertempuran.
+                resumeBattle = true;
+                data.Log("Melanjutkan misi dari auto-save.");
+            }
             else if (data.hasPendingMission)
             {
                 // Aplikasi ditutup saat misi berlangsung (tanpa hasil): misi dibatalkan, squad pulang.
@@ -104,8 +110,16 @@ namespace TurnBasedTactics.Strategy
             RebuildDefaultSquad();
         }
 
+        private bool resumeBattle;
+
         private void Start()
         {
+            if (resumeBattle)
+            {
+                SceneManager.LoadScene(battleSceneName);
+                return;
+            }
+
             if (mapRoot == null)
             {
                 mapRoot = transform;

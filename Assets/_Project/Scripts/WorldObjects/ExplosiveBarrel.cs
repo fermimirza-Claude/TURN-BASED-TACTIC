@@ -45,6 +45,20 @@ namespace TurnBasedTactics.WorldObjects
 
         public bool IsExploding => exploding;
         public int HitPoints => currentHitPoints;
+        public string SaveKey => WorldObjectKeys.Of(transform);
+
+        /// <summary>Pulihkan dari auto-save. Barel yang sudah meledak cukup dinonaktifkan (tanpa ledakan ulang).</summary>
+        public void RestoreState(bool active, int hp)
+        {
+            if (!active)
+            {
+                exploding = true;
+                gameObject.SetActive(false);
+                return;
+            }
+
+            currentHitPoints = Mathf.Clamp(hp, 1, hitPoints);
+        }
 
         private void Awake()
         {

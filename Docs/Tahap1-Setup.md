@@ -507,3 +507,28 @@ Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit
 - Menu **Uji Performa 8 vs 12**: 8 prajurit (AI) vs 6 Crabman + 6 kelas, timeScale 2, hasil di `Logs/PerfTest.txt`.
 - Hasil Editor (PC, log dimatikan selama uji): rata **2.04 ms (≈489 fps)**, p95 2.27 ms, maks 31.9 ms (spike saat AI menghitung giliran 12 unit); 4 giliran, pemain menang. Run pertama (log aktif): rata 2.44 ms, 2 barel meledak, 3 cover runtuh, 5 cover hancur, 0 error.
 - GC terukur ±9.4 KB/frame di Editor. Angka ini termasuk overhead Editor (Inspector/Game view) sehingga belum bisa diatribusikan ke kode game; perlu dicek dengan Profiler di build Android (Development Build + Autoconnect Profiler). Spike maks ±30 ms berasal dari perencanaan AI; kandidat optimasi: sebar evaluasi AI per frame (coroutine time-slicing).
+
+---
+
+# Tahap 15 — QoL Mobile: Hint Tembak, Undo Gerak, Speed 1x/2x, Auto-Save
+
+## Setup
+- Menu **Setup Tahap 15 (QoL Mobile)** (juga jalan otomatis sekali, marker `Scenes/.stage15_done`): mengisi `UnitRegistry.statusEffects` (dipakai saat load status) dan menambah komponen `BattleQoLHud` ke objek **BattleHUD**. Tidak ada setup Inspector manual.
+
+## Fitur
+- **Konfirmasi 2 langkah + hint tembak**: tap tile = preview (jalur + garis LoS dari tujuan), tap lagi = jalan. `CombatPreviewVisual.onlyShootableTargets` kini hanya menggambar garis ke musuh yang terlihat DAN dalam `MaxRange` senjata; event statis `OnShootableCountChanged(int, bool)` dipakai `BattleQoLHud` untuk label "Dari tujuan: N musuh bisa ditembak" (merah bila 0).
+- **UNDO GERAK** (kiri bawah): muncul setelah unit bergerak. Mengembalikan posisi + AP. Dibatalkan otomatis bila: ada aksi lain (SetBusy), overwatch terpicu, ada damage, fase berganti, atau gerakan itu **memperlihatkan musuh baru** (tidak boleh "mengintip gratis"). Log: "Musuh baru terlihat ... undo tidak tersedia".
+- **SPEED 1x/2x** (kiri atas): `Core/BattleSpeed` (static, disimpan di PlayerPrefs) mengatur `Time.timeScale`; hit-stop Tahap 14 kembali ke skala ini. Autopilot F9 / simulasi memakai `BattleSpeed.ExternalControl` agar tidak saling timpa.
+- **Auto-save JSON**: `Persistence/BattleSaveSystem` menulis `persistentDataPath/battle_autosave.json` (tulis `.tmp` lalu replace, atomik) di awal giliran 1 dan setiap awal giliran pemain. Isi: giliran, unit (definisi, posisi, HP, HP limb, armor, item, cooldown, status, kill), cover/barel yang rusak, prajurit yang sudah tumbang, dan statistik taktik misi.
+- **Lanjutkan misi**: bila game ditutup di tengah misi, membuka Geoscape langsung memuat Battle lagi; `MissionBridge` men-spawn unit dari save (seed misi harus cocok, kalau tidak save dihapus). Save dihapus saat misi selesai / mundur.
+
+## Hasil uji (Unity Editor)
+- Hint "Dari tujuan: 3 musuh bisa ditembak" tampil saat preview; garis hanya ke target yang bisa ditembak.
+- UNDO: Shadow Recon gerak 1 tile → UNDO → kembali ke (7,1), AP 4/4. Bastion yang membuka musuh baru → undo otomatis tidak tersedia.
+- SPEED 2x tersimpan dan tetap 2x setelah resume.
+- Resume: Play dihentikan di giliran 2/3 → Mainkan Kampanye → "Pertempuran dilanjutkan dari auto-save giliran 3 (7 unit)". Prajurit yang gugur sebelum save tetap masuk laporan (luka parah / gugur), intel taktik tidak hilang. 0 error, 0 warning.
+- Batasan: deployable (turret/decoy), area api/asam, dan status overwatch belum ikut disimpan (resume = tanpa itu).
+
+## Trade-off Android
+- JSON (JsonUtility) dipilih ketimbang binary: ±5–10 KB per save, ditulis 1x per giliran (bukan per frame) → biaya ±1 ms, mudah di-debug, tahan perubahan versi. Tulis atomik mencegah save korup bila app di-kill Android saat menulis.
+- Undo hanya menyimpan 1 snapshot (posisi + AP) per unit, tanpa alokasi per frame.
