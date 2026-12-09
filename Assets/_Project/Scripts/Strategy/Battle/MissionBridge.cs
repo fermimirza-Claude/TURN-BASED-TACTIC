@@ -91,6 +91,31 @@ namespace TurnBasedTactics.Strategy
 
             provider = new Provider(this);
             SquadSpawner.Provider = provider;
+
+            // Tahap 18: peta prosedural dari seed misi (lanjut dari auto-save = peta identik), biome dari tipe misi,
+            // waktu dari jam Geoscape. MapBuilder (urutan -55) membaca ini sebelum LevelGrid dibuat.
+            TurnBasedTactics.Map.MapBuilder.PendingRequest = new TurnBasedTactics.Map.MapRequest
+            {
+                seed = request.seed,
+                biome = (int)BiomeFor(request.missionType),
+                timeOfDay = TimeOfDayIndex(session.HourOfDay)
+            };
+        }
+
+        private static TurnBasedTactics.Map.MapBiome BiomeFor(MissionType type)
+        {
+            switch (type)
+            {
+                case MissionType.HavenDefense: return TurnBasedTactics.Map.MapBiome.Haven;
+                case MissionType.NestAssault: return TurnBasedTactics.Map.MapBiome.AlienNest;
+                default: return TurnBasedTactics.Map.MapBiome.Wasteland;
+            }
+        }
+
+        /// <summary>0 = siang (06-16), 1 = senja (17-19), 2 = malam.</summary>
+        private static int TimeOfDayIndex(int hour)
+        {
+            return hour >= 6 && hour <= 16 ? 0 : hour >= 17 && hour <= 19 ? 1 : 2;
         }
 
         private void OnEnable()

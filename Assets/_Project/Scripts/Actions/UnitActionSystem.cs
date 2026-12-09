@@ -415,6 +415,12 @@ namespace TurnBasedTactics.Actions
                 return;
             }
 
+            if (enemy.IsHiddenFromPlayer)
+            {
+                OnActionBlocked?.Invoke("Musuh tertutup kabut");
+                return;
+            }
+
             if (!aim.CanShoot(selectedUnit, out string reason))
             {
                 Debug.Log($"[UnitActionSystem] Tidak bisa menembak: {reason}.");

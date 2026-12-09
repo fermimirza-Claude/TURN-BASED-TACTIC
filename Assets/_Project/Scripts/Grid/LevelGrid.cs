@@ -13,9 +13,25 @@ namespace TurnBasedTactics.Grid
     ///
     /// Satu Scene = satu LevelGrid, diakses lewat LevelGrid.Instance.
     /// </summary>
+    /// <summary>
+    /// Sumber layout peta prosedural (Tahap 18). Bila terpasang sebelum LevelGrid.Awake, ukuran grid diambil darinya
+    /// dan obstacle diisi langsung dari data (tanpa ribuan OverlapBox).
+    /// </summary>
+    public interface IGridLayoutSource
+    {
+        int Width { get; }
+        int Height { get; }
+
+        /// <summary>true bila tile terhalang; 'cover' = tingkat cover obstacle itu.</summary>
+        bool GetObstacle(int x, int z, out CoverType cover);
+    }
+
     [DefaultExecutionOrder(-50)]
     public class LevelGrid : MonoBehaviour
     {
+        /// <summary>Diisi MapBuilder (urutan eksekusi lebih awal) untuk peta prosedural; dikosongkan saat dipakai.</summary>
+        public static IGridLayoutSource PendingLayout { get; set; }
+
         public static LevelGrid Instance { get; private set; }
 
         /// <summary>Dipanggil saat occupant/obstacle tile mana pun berubah.</summary>
@@ -48,6 +64,9 @@ namespace TurnBasedTactics.Grid
         [Tooltip("Prefab label debug (opsional). Jika kosong, label dibuat otomatis lewat kode.")]
         [SerializeField] private GridDebugObject debugObjectPrefab;
 
+        [Tooltip("Label debug otomatis dimatikan bila jumlah tile melebihi ini (peta besar = ribuan TextMesh).")]
+        [SerializeField, Min(0)] private int maxDebugLabelTiles = 400;
+
         [Tooltip("Gambar garis grid di Scene view (Gizmos), juga saat tidak Play.")]
         [SerializeField] private bool drawGizmos = true;
 
@@ -74,6 +93,14 @@ namespace TurnBasedTactics.Grid
 
             Instance = this;
 
+            IGridLayoutSource layout = PendingLayout;
+            PendingLayout = null;
+            if (layout != null)
+            {
+                width = layout.Width;
+                height = layout.Height;
+            }
+
             // Origin grid = posisi GameObject LevelGrid (tengah tile 0,0).
             gridSystem = new GridSystem<GridObject>(width, height, cellSize, transform.position,
                 (system, gridPosition) => new GridObject(system, gridPosition));
@@ -87,9 +114,16 @@ namespace TurnBasedTactics.Grid
                 }
             }
 
-            ScanObstacles();
+            if (layout != null)
+            {
+                ApplyLayout(layout);
+            }
+            else
+            {
+                ScanObstacles();
+            }
 
-            if (showDebugLabels)
+            if (showDebugLabels && width * height <= maxDebugLabelTiles)
             {
                 CreateDebugObjects();
             }
@@ -119,6 +153,11 @@ namespace TurnBasedTactics.Grid
         /// </summary>
         public void ScanObstacles()
         {
+            ScanObstacleRange(0, width - 1, 0, height - 1);
+        }
+
+        private void ScanObstacleRange(int minX, int maxX, int minZ, int maxZ)
+        {
             float halfXZ = cellSize * 0.5f * obstacleCheckFill;
             float halfY = obstacleCheckHeight * 0.5f;
             Vector3 halfExtents = new Vector3(halfXZ, halfY, halfXZ);
@@ -126,9 +165,9 @@ namespace TurnBasedTactics.Grid
             // Kotak dinaikkan sedikit (0.05) supaya tidak menyentuh collider lantai yang tipis.
             Vector3 verticalOffset = Vector3.up * (halfY + 0.05f);
 
-            for (int x = 0; x < width; x++)
+            for (int x = minX; x <= maxX; x++)
             {
-                for (int z = 0; z < height; z++)
+                for (int z = minZ; z <= maxZ; z++)
                 {
                     GridPosition gridPosition = new GridPosition(x, z);
                     Vector3 center = gridSystem.GetWorldPosition(gridPosition) + verticalOffset;
@@ -154,6 +193,31 @@ namespace TurnBasedTactics.Grid
                     gridSystem.GetGridObject(gridPosition).SetObstacle(hitCount > 0, cover == CoverType.None ? CoverType.Full : cover);
                 }
             }
+        }
+
+        /// <summary>Isi obstacle dari data peta (O(tile), tanpa physics). Dipakai saat Awake peta prosedural.</summary>
+        private void ApplyLayout(IGridLayoutSource layout)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                for (int z = 0; z < height; z++)
+                {
+                    bool blocked = layout.GetObstacle(x, z, out CoverType cover);
+                    gridSystem.GetGridObject(new GridPosition(x, z)).SetObstacle(blocked, cover == CoverType.None ? CoverType.Full : cover);
+                }
+            }
+        }
+
+        /// <summary>
+        /// Pindai ulang hanya tile di sekitar titik dunia (cover hancur, barel meledak). Pada peta 48x48 ini memeriksa
+        /// ±(2r+1)² tile, bukan 2.304 tile seperti ScanObstacles() penuh.
+        /// </summary>
+        public void ScanObstacles(Vector3 worldCenter, float radiusWorld)
+        {
+            GridPosition center = GetGridPosition(worldCenter);
+            int r = Mathf.CeilToInt(radiusWorld / cellSize) + 1;
+            ScanObstacleRange(Mathf.Max(0, center.x - r), Mathf.Min(width - 1, center.x + r),
+                Mathf.Max(0, center.z - r), Mathf.Min(height - 1, center.z + r));
         }
 
         public void SetObstacle(GridPosition gridPosition, bool isObstacle, CoverType cover = CoverType.Full)

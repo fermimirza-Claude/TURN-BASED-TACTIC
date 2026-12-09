@@ -25,6 +25,14 @@ namespace TurnBasedTactics.Units
         /// <summary>Semua unit aktif di Scene (registry ringan, tanpa FindObjectsOfType).</summary>
         public static IReadOnlyList<Unit> AllUnits => allUnits;
 
+        /// <summary>
+        /// Tahap 18: diisi FogOfWarSystem. true = unit tertutup kabut bagi pemain (tidak ditampilkan & tidak bisa dibidik).
+        /// Hook statis supaya Combat/AI/Actions tidak bergantung ke lapisan Map.
+        /// </summary>
+        public static Func<Unit, bool> HiddenFromPlayerQuery { get; set; }
+
+        public bool IsHiddenFromPlayer => HiddenFromPlayerQuery != null && HiddenFromPlayerQuery(this);
+
         /// <summary>Dipanggil saat AP unit mana pun berubah.</summary>
         public static event Action<Unit> OnAnyActionPointsChanged;
 

@@ -28,9 +28,22 @@ namespace TurnBasedTactics.Abilities
         bool TrySpawn(SquadSpawner spawner, StringBuilder composition);
     }
 
+    /// <summary>
+    /// Zona spawn dari peta prosedural (Tahap 18, MapBuilder). Bila terpasang, tile spawn diambil dari daftar ini
+    /// alih-alih baris z tetap.
+    /// </summary>
+    public interface ISpawnZones
+    {
+        IReadOnlyList<GridPosition> PlayerTiles { get; }
+        IReadOnlyList<GridPosition> EnemyTiles { get; }
+    }
+
     [DefaultExecutionOrder(-50)]
     public class SquadSpawner : MonoBehaviour
     {
+        /// <summary>Diisi MapBuilder saat peta prosedural aktif; null = baris z tetap (peta uji 10x10).</summary>
+        public static ISpawnZones Zones { get; set; }
+
         /// <summary>Diisi MissionBridge (Awake) saat misi Geoscape aktif; null = squad acak.</summary>
         public static ISquadProvider Provider { get; set; }
 
@@ -200,7 +213,7 @@ namespace TurnBasedTactics.Abilities
 
             usedTiles.Add(tile);
             Unit unit = UnitFactory.CreateSoldier(definition, enemy, tile, unitName, transform);
-            unit.transform.rotation = Quaternion.LookRotation(enemy ? Vector3.back : Vector3.forward);
+            unit.transform.rotation = Quaternion.LookRotation(FacingFor(enemy, tile));
             return unit;
         }
 
@@ -211,6 +224,21 @@ namespace TurnBasedTactics.Abilities
         public bool TryReserveBlock(int size, bool enemy, out GridPosition anchor)
         {
             LevelGrid grid = LevelGrid.Instance;
+            IReadOnlyList<GridPosition> zone = Zones == null ? null : enemy ? Zones.EnemyTiles : Zones.PlayerTiles;
+            if (zone != null && zone.Count > 0)
+            {
+                // Peta prosedural: coba tiap tile zona sebagai sudut kiri-bawah kotak.
+                for (int i = 0; i < zone.Count; i++)
+                {
+                    if (IsBlockFree(grid, zone[i], size))
+                    {
+                        ReserveBlock(zone[i], size);
+                        anchor = zone[i];
+                        return true;
+                    }
+                }
+            }
+
             Vector2Int rows = enemy ? enemyRows : playerRows;
             int centerX = grid.Width / 2 - size / 2;
             for (int offset = 0; offset < grid.Width; offset++)
@@ -222,14 +250,7 @@ namespace TurnBasedTactics.Abilities
                     GridPosition candidate = new GridPosition(x, z);
                     if (IsBlockFree(grid, candidate, size))
                     {
-                        for (int dx = 0; dx < size; dx++)
-                        {
-                            for (int dz = 0; dz < size; dz++)
-                            {
-                                usedTiles.Add(new GridPosition(x + dx, z + dz));
-                            }
-                        }
-
+                        ReserveBlock(candidate, size);
                         anchor = candidate;
                         return true;
                     }
@@ -238,6 +259,17 @@ namespace TurnBasedTactics.Abilities
 
             anchor = default;
             return false;
+        }
+
+        private void ReserveBlock(GridPosition anchor, int size)
+        {
+            for (int dx = 0; dx < size; dx++)
+            {
+                for (int dz = 0; dz < size; dz++)
+                {
+                    usedTiles.Add(new GridPosition(anchor.x + dx, anchor.z + dz));
+                }
+            }
         }
 
         private bool IsBlockFree(LevelGrid grid, GridPosition anchor, int size)
@@ -259,7 +291,7 @@ namespace TurnBasedTactics.Abilities
 
         private Unit Spawn(UnitDefinition definition, bool enemy, Vector2Int rows, string unitName)
         {
-            if (!TryPickTile(rows, out GridPosition tile))
+            if (!TryPickTile(enemy, rows, out GridPosition tile))
             {
                 Debug.LogWarning($"[Squad] Tidak ada tile kosong untuk {unitName}.", this);
                 return null;
@@ -269,22 +301,58 @@ namespace TurnBasedTactics.Abilities
             Unit unit = UnitFactory.CreateSoldier(definition, enemy, tile, unitName, transform);
 
             // Hadap ke arah lawan supaya kamera & LoS awal masuk akal.
-            unit.transform.rotation = Quaternion.LookRotation(enemy ? Vector3.back : Vector3.forward);
+            unit.transform.rotation = Quaternion.LookRotation(FacingFor(enemy, tile));
             return unit;
         }
 
-        private bool TryPickTile(Vector2Int rows, out GridPosition tile)
+        /// <summary>Arah hadap awal: menuju pusat zona lawan (peta prosedural) atau lurus maju/mundur (peta uji).</summary>
+        private static Vector3 FacingFor(bool enemy, GridPosition tile)
+        {
+            ISpawnZones zones = Zones;
+            IReadOnlyList<GridPosition> opposite = zones == null ? null : enemy ? zones.PlayerTiles : zones.EnemyTiles;
+            if (opposite == null || opposite.Count == 0)
+            {
+                return enemy ? Vector3.back : Vector3.forward;
+            }
+
+            float sx = 0f;
+            float sz = 0f;
+            for (int i = 0; i < opposite.Count; i++)
+            {
+                sx += opposite[i].x;
+                sz += opposite[i].z;
+            }
+
+            Vector3 direction = new Vector3(sx / opposite.Count - tile.x, 0f, sz / opposite.Count - tile.z);
+            return direction.sqrMagnitude > 0.01f ? direction.normalized : (enemy ? Vector3.back : Vector3.forward);
+        }
+
+        private bool TryPickTile(bool enemy, Vector2Int rows, out GridPosition tile)
         {
             LevelGrid grid = LevelGrid.Instance;
             candidates.Clear();
-            for (int z = rows.x; z <= rows.y; z++)
+            IReadOnlyList<GridPosition> zone = Zones == null ? null : enemy ? Zones.EnemyTiles : Zones.PlayerTiles;
+            if (zone != null && zone.Count > 0)
             {
-                for (int x = 0; x < grid.Width; x++)
+                for (int i = 0; i < zone.Count; i++)
                 {
-                    GridPosition candidate = new GridPosition(x, z);
-                    if (grid.IsValidGridPosition(candidate) && grid.IsWalkable(candidate) && !usedTiles.Contains(candidate))
+                    if (grid.IsWalkable(zone[i]) && !usedTiles.Contains(zone[i]))
                     {
-                        candidates.Add(candidate);
+                        candidates.Add(zone[i]);
+                    }
+                }
+            }
+            else
+            {
+                for (int z = rows.x; z <= rows.y; z++)
+                {
+                    for (int x = 0; x < grid.Width; x++)
+                    {
+                        GridPosition candidate = new GridPosition(x, z);
+                        if (grid.IsValidGridPosition(candidate) && grid.IsWalkable(candidate) && !usedTiles.Contains(candidate))
+                        {
+                            candidates.Add(candidate);
+                        }
                     }
                 }
             }

@@ -599,3 +599,32 @@ Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit
 - **Material varian vs MaterialPropertyBlock**: di URP, MPB mengeluarkan renderer dari SRP Batcher (setiap unit jadi draw call mahal). 10 material varian per material dasar justru tetap di-batch. Di Built-in keduanya mirip. Karena itu default = varian.
 - **Atlas 256x256 tanpa kompresi** (256 KB): kompresi ASTC/ETC merusak warna di tepi sel. Satu atlas untuk semua unit berarti tidak ada pergantian tekstur antar draw call.
 - **Limb sebagai mesh terpisah** (5 SkinnedMeshRenderer per unit) menambah draw call dibanding 1 mesh. Tapi menyembunyikan limb cukup dengan `renderer.enabled`, tanpa blendshape atau shader dissolve. Untuk 20 unit hasilnya ±100 draw call yang di-batch oleh SRP Batcher.
+
+---
+
+# Tahap 18 — Peta Prosedural (Chunk), Biome, Waktu, Fog of War
+
+## Setup
+1. Menu **Tools > Turn Based Tactics > Setup Tahap 18 (Peta Prosedural)** (jalan otomatis sekali, penanda `Scenes/.stage18_done`). Membuat:
+   - 24 `MapChunkDefinition` di `ScriptableObjects/Map/Chunks` (12 chunk 10×10 + versi 12×12: 2 PlayerSpawn, 2 EnemySpawn, 2 Objective, 6 TacticalFiller). Tata letak ditulis sebagai baris karakter di Inspector: `.` lantai, `h` half cover, `F` full cover, `b` barel, `n` sarang alien, `#` batu, `P` spawn pemain, `E` spawn musuh, `O` objektif.
+   - 4 `BiomeThemeDefinition` (`BIO_Haven`, `BIO_Wasteland`, `BIO_AlienNest`, `BIO_PlayerBase`): warna lantai/cover, kepadatan tambahan, prefab opsional (isi prefab Blender di sini nanti).
+   - 3 `TimeOfDayDefinition` (`TOD_Day/Dusk/Night`): arah & intensitas matahari, ambient, fog, jarak pandang 12/9/6 tile.
+   - Di Battle_Test: `MapBuilder`, `FogOfWarSystem`, `SelectionCameraFocus`. Level uji lama (Obstacles/HalfCovers/Barrels) disembunyikan otomatis saat peta prosedural aktif.
+2. **Uji Peta Prosedural**: Play dengan seed acak. **Validasi 10 Peta**: seed 1001–1010 → `Logs/MapValidation.txt` (peta ASCII + laporan A*).
+3. Kampanye: `MissionBridge` mengirim `MapRequest` (seed misi; HavenDefense→Haven, NestAssault→Sarang Alien, lainnya Wasteland; jam 6–16 siang, 17–19 senja, lainnya malam).
+
+## Arsitektur
+- `MapGenerator` (C# murni, bisa diuji di Editor): slot 3×3/4×4, PlayerSpawn di baris 0, EnemySpawn di baris terakhir, Objective di tengah; pilihan berbobot + rotasi acak 0/90/180/270; validasi A* (8 arah, tanpa potong sudut) P→O dan E→O; maksimal 8 percobaan lalu buka koridor L.
+- `MapLayout` mengimplementasikan `IGridLayoutSource` → `LevelGrid` membaca layout langsung (tanpa Physics scan 48×48). Cover dirusak → `LevelGrid.ScanObstacles(center, radius)` hanya memindai area sekitar.
+- `ChunkedTileMesh`: grid visual & fog = mesh vertex-color per blok 16×16; hanya blok yang berubah di-upload (`Flush`).
+- `FogOfWarSystem`: unexplored / seen / visible, garis pandang Bresenham, dihitung ulang hanya saat event (gerak, giliran, unit mati). Musuh di kabut disembunyikan, tidak bisa dibidik, preview tidak tampil, kamera AI tidak fokus ke sana (hook statis `Unit.HiddenFromPlayerQuery`).
+- `SquadSpawner.Zones` (`ISpawnZones`) → unit muncul di zona P/E chunk dan menghadap zona lawan.
+
+## Hasil uji (Unity Editor)
+- Validasi 10 peta: **10/10 valid**, semua lolos di percobaan pertama (30×30 s/d 48×48, 4 biome).
+- Uji main 30×30 Haven siang: peta, fog, spawn, kamera OK; autopilot F9 menang di giliran 10; 0 error.
+
+## Trade-off Android
+- Mesh vertex-color per blok vs 1 quad/tile: 48×48 = 2304 tile → 9 mesh, 9 draw call, update parsial. Pooling quad akan ~2304 GameObject.
+- Fog dihitung per event, bukan per frame: O(unit × r²) ≈ 6 × 450 sel — murah di HP kelas menengah.
+- Cover masih primitive Cube + collider; nanti ganti prefab Blender via `BiomeThemeDefinition` (static batching disarankan).

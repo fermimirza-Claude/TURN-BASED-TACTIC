@@ -180,9 +180,9 @@ namespace TurnBasedTactics.Combat
             for (int i = 0; i < units.Count; i++)
             {
                 Unit enemy = units[i];
-                if (!enemy.IsEnemy)
+                if (!enemy.IsEnemy || enemy.IsHiddenFromPlayer)
                 {
-                    continue;
+                    continue; // musuh di balik kabut tidak boleh "dibocorkan" lewat garis LoS
                 }
 
                 VisibilityResult result = lineOfSight.Evaluate(fromTile, enemy);

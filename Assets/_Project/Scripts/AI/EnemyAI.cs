@@ -200,7 +200,7 @@ namespace TurnBasedTactics.AI
                 yield break;
             }
 
-            if (cameraController != null)
+            if (cameraController != null && !enemy.IsHiddenFromPlayer)
             {
                 cameraController.FocusOn(enemy.transform.position);
             }
@@ -357,7 +357,7 @@ namespace TurnBasedTactics.AI
             enemy.MoveAlongPath(path, () => moveFinished = true);
             while (!moveFinished)
             {
-                if (cameraController != null && !enemy.IsDead)
+                if (cameraController != null && !enemy.IsDead && !enemy.IsHiddenFromPlayer)
                 {
                     cameraController.FocusOn(enemy.transform.position);
                 }

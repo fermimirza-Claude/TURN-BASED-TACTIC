@@ -131,7 +131,8 @@ namespace TurnBasedTactics.WorldObjects
             Physics.SyncTransforms();
             if (LevelGrid.Instance != null)
             {
-                LevelGrid.Instance.ScanObstacles();
+                // Hanya area sekitar cover ini (Tahap 18): pada peta 48x48 scan penuh = 2.304 OverlapBox.
+                LevelGrid.Instance.ScanObstacles(transform.position, LevelGrid.Instance.CellSize);
             }
         }
 

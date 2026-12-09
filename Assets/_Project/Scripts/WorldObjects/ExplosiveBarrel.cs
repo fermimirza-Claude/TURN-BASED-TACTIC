@@ -100,7 +100,7 @@ namespace TurnBasedTactics.WorldObjects
             Physics.SyncTransforms();
             if (LevelGrid.Instance != null)
             {
-                LevelGrid.Instance.ScanObstacles();
+                LevelGrid.Instance.ScanObstacles(center, 0f); // hanya tile barel ini (Tahap 18: peta besar)
             }
 
             Debug.Log($"[Barel] '{name}' MELEDAK (pelaku: {(lastAttacker != null ? lastAttacker.name : "-")}).");
