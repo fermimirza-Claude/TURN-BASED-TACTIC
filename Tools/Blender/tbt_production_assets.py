@@ -1,30 +1,31 @@
 """
-TBT — generator aset produksi low-poly (Tahap 17d, lanjutan tbt_prototype_assets.py).
+TBT — generator aset produksi low-poly v2 (Tahap 17d).
 
-Membuat semua aksesori & model yang sudah punya "slot" di Unity tapi masih primitive:
-  - 10 helm kelas       HLM_<Kelas>     (menempel di Socket_Head prajurit)
-  - 10 ransel kelas     BPK_<Kelas>     (Socket_Back)
-  - 6 senjata           WPN_<Senjata>   (Socket_Weapon, origin = pegangan)
-  - Auto-Turret         DEP_AutoTurret  (kaki di origin)
-  - 5 mutasi alien      MUT_<Mutasi>    (socket Crabman)
-  - 6 organ Ratu Induk  BOSS_<Organ>    (origin = pusat organ di BossDefinition)
+v2 = pass kualitas setelah review: v1 terlalu kotak/kaku. Perubahan gaya:
+  - Balok dibulatkan per bagian (bevel 2 segmen, radius relatif ukuran bagian) → siluet "mainan" yang lembut.
+  - Anggota badan memakai silinder meruncing (frustum), kepala & organ alien memakai bola/kubah.
+  - Shading halus dengan tepi tajam otomatis (> 50 derajat), jadi band toon TBT/Toon tetap tegas di lipatan besar.
+  - Detail sekunder: sol & ujung sepatu, sarung tangan, kantong, tali ransel, rel senjata, sendi kaki alien.
+  - Model dasar prajurit, Crabman, dan senapan serbu ikut dibuat ulang (nama mesh Limb_* & Socket_* sama
+    dengan prototipe 17c, jadi UnitVisualController tidak berubah).
+
+Keluaran:
+  <dir_model>/SK_Soldier_Base.fbx, SK_Crabman.fbx, WPN_AssaultRifle.fbx      (menimpa prototipe 17c)
+  <dir_model>/Production/HLM_*, BPK_*, WPN_*, DEP_AutoTurret, MUT_*, BOSS_*  (38 FBX)
 
 Cara pakai (tanpa membuka/mengubah file .blend lain):
-    blender --background --factory-startup --python tbt_production_assets.py -- <folder_fbx> <file_blend>
+    blender --background --factory-startup --python tbt_production_assets.py -- <dir_model> <file_blend>
 
-Konvensi sama dengan Docs/BlenderToUnity_Guide.md dan skrip prototipe:
-  - 1 BU = 1 m, Z atas, depan karakter = -Y Blender (+Z Unity), kiri karakter = +X Blender (-X Unity).
-  - Setiap primitive diberi UV ke tengah satu sel palet di baris 0 (kolom = slot warna). Baris kelas/alien
-    dipilih di Unity (PaletteMaterialCache), jadi satu helm otomatis ikut warna kelas pemakainya.
-  - Satu material "M_Palette". Bevel 1 segmen hanya pada sudut tajam (> 50 derajat), flat shading.
+Konvensi (Docs/BlenderToUnity_Guide.md): 1 BU = 1 m, Z atas, depan = -Y Blender (+Z Unity), kiri karakter =
++X Blender. Warna lewat atlas palet: UV setiap bagian di tengah satu sel baris 0, baris kelas dipilih di Unity.
+Satu material "M_Palette". Ekspor FBX: Apply Transform, -Z forward, Y up, normal halus diekspor.
 
-Koordinat socket (lihat build_soldier/build_crabman di tbt_prototype_assets.py):
-  Prajurit: Socket_Head (0, 0, 1.93) = puncak kepala (kepala x +-0.2, y +-0.19, z 1.54..1.92)
-            Socket_Back (0, 0.2, 1.25) = permukaan punggung (ransel ke +Y)
-            Socket_Weapon (-0.42, -0.12, 0.84) = tangan kanan (laras ke -Y)
-  Crabman:  Socket_Head (0, -0.38, 1.14), Socket_Back (0, 0.3, 1.12), Socket_Weapon (-0.72, -0.5, 1.1),
+Koordinat socket:
+  Prajurit: Socket_Head (0, 0, 1.93) puncak kepala | Socket_Back (0, 0.2, 1.25) punggung (+Y)
+            Socket_Weapon (-0.42, -0.12, 0.84) tangan kanan, laras ke -Y | Socket_Legs (0, 0, 0.86)
+  Crabman:  Socket_Head (0, -0.38, 1.14) | Socket_Back (0, 0.3, 1.12) | Socket_Weapon (-0.72, -0.5, 1.1)
             Socket_Legs (0, 0, 0.56) (lantai = z -0.56 relatif socket)
-  Boss (Unity → Blender: x_b = -x_u, y_b = -z_u, z_b = y_u). Pusat boss 1 m di atas lantai.
+  Boss: organ di BossLimbStats.localPosition. Unity → Blender: x_b = -x_u, y_b = -z_u, z_b = y_u.
 """
 import math
 import os
@@ -36,16 +37,713 @@ from mathutils import Euler, Matrix, Vector
 
 CELL = 1.0 / 16.0
 SKIN, CLOTH, CLOTH_DARK, ARMOR, METAL, STRAP, VISOR, ACCENT = 0, 1, 2, 3, 4, 5, 6, 7
-GREY_BLACK, GREY_DARK, GREY_MID, GREY_LIGHT = 8, 9, 11, 13
+G_BLACK, G_DARK, G_MID, G_LIGHT, G_WHITE = 8, 9, 11, 13, 15
 
-BOX, CYL, SPH, CONE = "box", "cyl", "sph", "cone"
+BOX, CYL, SPH, DOME, CONE = "box", "cyl", "sph", "dome", "cone"
+SHARP_ANGLE = math.radians(50.0)
 
 
+# ----------------------------------------------------------------------------
+# Primitive. Bentuk satuan (muat di kubus 1x1x1), diskalakan ke `size`, diputar `rot` (derajat XYZ), digeser ke `at`.
+#   R(...)  balok membulat, round = fraksi sisi terpendek yang dibulatkan (0..0.5)
+#   T(...)  silinder meruncing berporos Z, taper = jari-jari atas / jari-jari bawah (1 = silinder)
+#   S(...)  bola, D(...) kubah (setengah bola atas, alas datar di z pusat), K(...) kerucut
+# ----------------------------------------------------------------------------
+def R(size, at, col, rot=(0, 0, 0), round=0.25):
+    return (BOX, size, at, col, rot, 0, round)
+
+
+def T(size, at, col, rot=(0, 0, 0), taper=1.0, seg=10):
+    return (CYL, size, at, col, rot, seg, taper)
+
+
+def S(size, at, col, rot=(0, 0, 0), seg=12):
+    return (SPH, size, at, col, rot, seg, 0.0)
+
+
+def D(size, at, col, rot=(0, 0, 0), seg=12):
+    return (DOME, size, at, col, rot, seg, 0.0)
+
+
+def K(size, at, col, rot=(0, 0, 0), seg=8):
+    return (CONE, size, at, col, rot, seg, 0.0)
+
+
+def limb(a, b, r0, r1, col, seg=10):
+    """Silinder meruncing dari titik a (jari-jari r0) ke titik b (jari-jari r1) — untuk lengan, kaki, tangkai."""
+    a, b = Vector(a), Vector(b)
+    d = b - a
+    rot = Vector((0, 0, 1)).rotation_difference(d.normalized()).to_euler('XYZ')
+    mid = (a + b) * 0.5
+    return (CYL, (r0 * 2, r0 * 2, d.length), tuple(mid), col, tuple(math.degrees(x) for x in rot), seg, r1 / r0)
+
+
+def _build_prim(spec):
+    kind, size, at, col, rot, seg, extra = spec
+    bm = bmesh.new()
+    if kind == BOX:
+        bmesh.ops.create_cube(bm, size=1.0)
+        bmesh.ops.scale(bm, vec=Vector(size), verts=bm.verts)
+        offset = max(0.0, min(0.49, extra)) * min(size)
+        if offset > 0.0005:
+            bmesh.ops.bevel(bm, geom=list(bm.edges) + list(bm.verts), offset=offset, offset_type='OFFSET',
+                            segments=2, profile=0.5, affect='EDGES', clamp_overlap=True)
+    elif kind in (SPH, DOME):
+        v_seg = max(4, (seg * 2 // 3) // 2 * 2)  # genap → ada cincin khatulistiwa untuk kubah
+        bmesh.ops.create_uvsphere(bm, u_segments=seg, v_segments=v_seg, radius=0.5)
+        if kind == DOME:
+            bmesh.ops.delete(bm, geom=[v for v in bm.verts if v.co.z < -1e-4], context='VERTS')
+            bmesh.ops.holes_fill(bm, edges=[e for e in bm.edges if e.is_boundary], sides=0)
+        bmesh.ops.scale(bm, vec=Vector(size), verts=bm.verts)
+    else:
+        top = 0.5 * extra if kind == CYL else 0.0
+        bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=seg, radius1=0.5, radius2=top, depth=1.0)
+        bmesh.ops.scale(bm, vec=Vector(size), verts=bm.verts)
+    rotation = Euler([math.radians(a) for a in rot], 'XYZ').to_matrix().to_4x4()
+    bmesh.ops.transform(bm, matrix=Matrix.Translation(Vector(at)) @ rotation, verts=bm.verts)
+    return bm, col
+
+
+def build_mesh(name, prims, mirror_x=False):
+    """Gabungkan primitive ke satu mesh (1 draw call), UV per bagian ke sel palet, normal halus + tepi tajam."""
+    coords, faces, columns = [], [], []
+    for spec in prims:
+        bm, col = _build_prim(spec)
+        base = len(coords)
+        bm.verts.index_update()
+        coords.extend(tuple(v.co) for v in bm.verts)
+        for f in bm.faces:
+            faces.append(tuple(base + v.index for v in f.verts))
+            columns.append(col)
+        bm.free()
+
+    if mirror_x:
+        coords = [(-x, y, z) for x, y, z in coords]
+        faces = [tuple(reversed(f)) for f in faces]
+
+    mesh = bpy.data.meshes.new(name)
+    mesh.from_pydata(coords, [], faces)
+    uv = mesh.uv_layers.new(name="UVMap")
+    for poly, col in zip(mesh.polygons, columns):
+        for li in poly.loop_indices:
+            uv.data[li].uv = ((col + 0.5) * CELL, 0.5 * CELL)
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+    mesh.set_sharp_from_angle(angle=SHARP_ANGLE)
+    mesh.validate()
+    return mesh
+
+
+def mesh_object(name, prims, parent, collection, material, mirror_x=False):
+    mesh = build_mesh(name, prims, mirror_x)
+    mesh.materials.append(material)
+    obj = bpy.data.objects.new(name, mesh)
+    collection.objects.link(obj)
+    obj.parent = parent
+    return obj
+
+
+def empty(name, location, parent, collection):
+    e = bpy.data.objects.new(name, None)
+    e.empty_display_type = 'ARROWS'
+    e.empty_display_size = 0.12
+    e.location = location
+    e.parent = parent
+    collection.objects.link(e)
+    return e
+
+
+def new_root(name):
+    collection = bpy.data.collections.new(name)
+    bpy.context.scene.collection.children.link(collection)
+    root = bpy.data.objects.new(name, None)
+    root.empty_display_type = 'PLAIN_AXES'
+    root.empty_display_size = 0.2
+    collection.objects.link(root)
+    return root, collection
+
+
+def asset(name, prims, material, mirror_x=False):
+    root, col = new_root(name)
+    mesh_object(name + "_Mesh", prims, root, col, material, mirror_x)
+    return root
+
+
+def sym(parts):
+    """Gandakan bagian ke dua sisi: parts(side) dipanggil dengan side = +1 (kiri karakter) dan -1 (kanan)."""
+    return parts(1.0) + parts(-1.0)
+
+
+# ----------------------------------------------------------------------------
+# 1. Prajurit dasar — proporsi hitbox Unity: kaki 0-0.9, badan 0.9-1.5, kepala pusat 1.72, lengan x +-0.44.
+# ----------------------------------------------------------------------------
+def build_soldier(material):
+    root, col = new_root("SK_Soldier_Base")
+
+    def leg(s):
+        x = 0.12 * s
+        return [
+            limb((x, 0.0, 0.84), (x * 1.05, -0.01, 0.52), 0.11, 0.09, CLOTH_DARK),          # paha
+            limb((x * 1.05, -0.01, 0.52), (x * 1.05, 0.02, 0.17), 0.085, 0.075, CLOTH_DARK),  # betis
+            R((0.2, 0.1, 0.17), (x * 1.05, -0.08, 0.53), ARMOR, round=0.4),                  # pelindung lutut
+            R((0.17, 0.17, 0.16), (x * 1.05, 0.0, 0.2), STRAP, round=0.3),                    # leher sepatu
+            R((0.19, 0.32, 0.1), (x * 1.05, -0.05, 0.07), STRAP, round=0.35),                 # sepatu
+            R((0.2, 0.33, 0.04), (x * 1.05, -0.05, 0.02), G_DARK, round=0.4),                 # sol
+            R((0.13, 0.13, 0.15), (x * 1.42, -0.02, 0.66), STRAP, round=0.3),                 # kantong paha
+        ]
+
+    legs = [R((0.44, 0.27, 0.2), (0.0, 0.0, 0.86), CLOTH_DARK, round=0.35)] + sym(leg)
+    mesh_object("Limb_Legs", legs, root, col, material)
+
+    torso = [
+        R((0.56, 0.32, 0.3), (0.0, 0.0, 1.33), CLOTH, round=0.45),                  # dada (lebih lebar)
+        R((0.46, 0.28, 0.26), (0.0, 0.0, 1.08), CLOTH, round=0.45),                  # perut (lebih ramping)
+        R((0.46, 0.08, 0.28), (0.0, -0.15, 1.31), ARMOR, round=0.45),                # rompi depan
+        R((0.02, 0.02, 0.2), (0.0, -0.192, 1.31), G_DARK, round=0.3),                # garis tengah rompi
+        R((0.48, 0.08, 0.32), (0.0, 0.15, 1.29), ARMOR, round=0.45),                 # rompi belakang
+        R((0.07, 0.36, 0.05), (0.17, 0.0, 1.47), STRAP, round=0.4),                  # tali bahu
+        R((0.07, 0.36, 0.05), (-0.17, 0.0, 1.47), STRAP, round=0.4),
+        R((0.58, 0.34, 0.09), (0.0, 0.0, 0.95), STRAP, round=0.4),                   # sabuk
+        R((0.09, 0.07, 0.07), (0.0, -0.18, 0.95), METAL, round=0.3),                 # gesper
+        R((0.11, 0.08, 0.12), (0.17, -0.19, 1.04), STRAP, round=0.3),                # kantong magasin
+        R((0.11, 0.08, 0.12), (-0.17, -0.19, 1.04), STRAP, round=0.3),
+        R((0.1, 0.06, 0.1), (0.13, -0.21, 1.33), ACCENT, round=0.3),                 # emblem/radio dada
+        T((0.2, 0.2, 0.08), (0.0, 0.0, 1.5), SKIN, taper=0.95),                      # leher
+        R((0.3, 0.26, 0.06), (0.0, 0.0, 1.46), CLOTH_DARK, round=0.4),               # kerah
+    ]
+    mesh_object("Limb_Torso", torso, root, col, material)
+
+    head = [
+        S((0.4, 0.38, 0.4), (0.0, 0.0, 1.73), SKIN, seg=14),                         # kepala bulat (muat di semua helm)
+        R((0.07, 0.03, 0.08), (0.08, -0.18, 1.75), G_WHITE, round=0.45),             # mata (gaya kartun)
+        R((0.07, 0.03, 0.08), (-0.08, -0.18, 1.75), G_WHITE, round=0.45),
+        R((0.04, 0.02, 0.05), (0.08, -0.195, 1.745), G_BLACK, round=0.45),           # pupil
+        R((0.04, 0.02, 0.05), (-0.08, -0.195, 1.745), G_BLACK, round=0.45),
+        R((0.06, 0.04, 0.06), (0.0, -0.19, 1.68), SKIN, round=0.45),                 # hidung
+        R((0.09, 0.02, 0.02), (0.0, -0.162, 1.63), G_DARK, round=0.45),              # mulut
+        R((0.05, 0.08, 0.1), (0.2, 0.0, 1.72), SKIN, round=0.45),                    # telinga
+        R((0.05, 0.08, 0.1), (-0.2, 0.0, 1.72), SKIN, round=0.45),
+        D((0.42, 0.4, 0.42), (0.0, 0.01, 1.73), CLOTH_DARK, rot=(-35, 0, 0), seg=14),  # rambut: kubah miring ke belakang
+    ]
+    mesh_object("Limb_Head", head, root, col, material)
+
+    for side, name in ((1.0, "Limb_ArmL"), (-1.0, "Limb_ArmR")):
+        x = 0.38 * side
+        elbow = (0.42 * side, -0.02, 1.08)
+        hand = (-0.42, -0.12, 0.84) if side < 0 else (0.43, -0.06, 0.84)
+        arm = [
+            S((0.26, 0.28, 0.22), (x, 0.0, 1.43), ARMOR, seg=10),                    # bantalan bahu
+            limb((x * 1.06, 0.0, 1.38), elbow, 0.08, 0.07, CLOTH),                   # lengan atas
+            S((0.13, 0.13, 0.13), elbow, CLOTH, seg=8),                              # siku
+            limb(elbow, (hand[0], hand[1] + 0.01, hand[2] + 0.09), 0.075, 0.065, CLOTH_DARK),  # lengan bawah
+            T((0.16, 0.16, 0.1), (hand[0], hand[1] + 0.02, hand[2] + 0.07), G_DARK, taper=1.05),  # manset
+            R((0.13, 0.14, 0.13), (hand[0], hand[1], hand[2] - 0.02), G_DARK, round=0.4),  # tangan bersarung
+        ]
+        mesh_object(name, arm, root, col, material)
+
+    empty("Socket_Head", (0.0, 0.0, 1.93), root, col)
+    empty("Socket_Back", (0.0, 0.2, 1.25), root, col)
+    empty("Socket_Weapon", (-0.42, -0.12, 0.84), root, col)
+    empty("Socket_Legs", (0.0, 0.0, 0.86), root, col)
+    return root
+
+
+# ----------------------------------------------------------------------------
+# 2. Crabman — karapas bulat, kaki serangga beruas, capit dua jepit, mata bertangkai menyala.
+# ----------------------------------------------------------------------------
+def build_crabman(material):
+    root, col = new_root("SK_Crabman")
+
+    legs = [S((0.5, 0.44, 0.26), (0.0, 0.0, 0.56), ARMOR, seg=10)]
+    for sx in (1.0, -1.0):
+        for sy in (1.0, -1.0):
+            hip = Vector((0.2 * sx, 0.16 * sy, 0.56))
+            knee = Vector((0.46 * sx, 0.3 * sy, 0.7))
+            ankle = Vector((0.56 * sx, 0.38 * sy, 0.09))
+            legs += [
+                limb(hip, knee, 0.09, 0.075, SKIN, seg=8),
+                S((0.15, 0.15, 0.15), tuple(knee), ARMOR, seg=8),
+                limb(knee, ankle, 0.075, 0.045, SKIN, seg=8),
+                K((0.08, 0.08, 0.12), tuple(ankle - Vector((0, 0, 0.03))), G_DARK, rot=(180, 0, 0), seg=6),
+            ]
+    mesh_object("Limb_Legs", legs, root, col, material)
+
+    torso = [
+        D((1.0, 0.82, 0.62), (0.0, 0.05, 0.82), ARMOR, rot=(6, 0, 0), seg=14),     # karapas kubah
+        S((0.78, 0.62, 0.36), (0.0, -0.02, 0.78), SKIN, seg=12),                    # perut
+        D((0.6, 0.5, 0.3), (0.0, 0.12, 1.02), ARMOR, rot=(8, 0, 0), seg=12),        # lempeng atas
+        K((0.1, 0.1, 0.22), (-0.2, 0.24, 1.12), ACCENT, rot=(-25, -10, 0), seg=6),  # duri punggung
+        K((0.12, 0.12, 0.28), (0.0, 0.28, 1.16), ACCENT, rot=(-25, 0, 0), seg=6),
+        K((0.1, 0.1, 0.22), (0.2, 0.24, 1.12), ACCENT, rot=(-25, 10, 0), seg=6),
+    ]
+    mesh_object("Limb_Torso", torso, root, col, material)
+
+    head = [
+        S((0.36, 0.32, 0.26), (0.0, -0.38, 1.0), SKIN, seg=12),
+        limb((0.08, -0.42, 1.08), (0.11, -0.45, 1.27), 0.025, 0.02, SKIN, seg=6),   # tangkai mata
+        limb((-0.08, -0.42, 1.08), (-0.11, -0.45, 1.27), 0.025, 0.02, SKIN, seg=6),
+        S((0.1, 0.1, 0.1), (0.11, -0.46, 1.3), VISOR, seg=8),                       # mata menyala
+        S((0.1, 0.1, 0.1), (-0.11, -0.46, 1.3), VISOR, seg=8),
+        K((0.06, 0.06, 0.16), (0.07, -0.55, 0.9), G_DARK, rot=(110, 0, 15), seg=6),  # mandibula
+        K((0.06, 0.06, 0.16), (-0.07, -0.55, 0.9), G_DARK, rot=(110, 0, -15), seg=6),
+        R((0.16, 0.04, 0.03), (0.0, -0.53, 0.98), G_BLACK, round=0.45),             # mulut
+    ]
+    mesh_object("Limb_Head", head, root, col, material)
+
+    for side, name in ((1.0, "Limb_ArmL"), (-1.0, "Limb_ArmR")):
+        shoulder = (0.38 * side, -0.12, 0.92)
+        elbow = (0.62 * side, -0.2, 1.06)
+        wrist = (0.72 * side, -0.42, 1.12)
+        arm = [
+            limb(shoulder, elbow, 0.08, 0.07, SKIN, seg=8),
+            S((0.14, 0.14, 0.14), elbow, ARMOR, seg=8),
+            limb(elbow, wrist, 0.07, 0.09, SKIN, seg=8),
+            S((0.3, 0.34, 0.24), (0.72 * side, -0.48, 1.14), ARMOR, seg=10),                # pangkal capit
+            K((0.16, 0.12, 0.34), (0.72 * side, -0.7, 1.2), ARMOR, rot=(-80, 0, 0), seg=8),   # jepit atas
+            K((0.12, 0.1, 0.26), (0.72 * side, -0.66, 1.06), ACCENT, rot=(-100, 0, 0), seg=8),  # jepit bawah
+        ]
+        mesh_object(name, arm, root, col, material)
+
+    empty("Socket_Head", (0.0, -0.38, 1.14), root, col)
+    empty("Socket_Back", (0.0, 0.3, 1.12), root, col)
+    empty("Socket_Weapon", (-0.72, -0.5, 1.1), root, col)
+    empty("Socket_Legs", (0.0, 0.0, 0.56), root, col)
+    return root
+
+
+# ----------------------------------------------------------------------------
+# 3. Helm per kelas — origin = Socket_Head (puncak kepala). Kepala: x +-0.19, y +-0.18, z -0.39..0.
+#    Kubah (D) duduk di z -0.2 sehingga menutup separuh atas kepala; wajah tetap terlihat.
+# ----------------------------------------------------------------------------
+def helmets():
+    def dome(col=ARMOR, w=0.47, d=0.45, h=0.5, z=-0.2):
+        return D((w, d, h), (0.0, 0.0, z), col, seg=14)
+
+    def rim(col=ARMOR, w=0.49, d=0.47, z=-0.2):
+        return T((w, d, 0.05), (0.0, 0.0, z), col, seg=14)
+
+    return {
+        "HLM_Vanguard": [
+            dome(), rim(), R((0.42, 0.05, 0.07), (0.0, -0.215, -0.17), VISOR, rot=(-10, 0, 0), round=0.45),
+            R((0.07, 0.32, 0.05), (0.0, 0.0, 0.05), ACCENT, round=0.45),
+            R((0.07, 0.1, 0.12), (0.23, 0.02, -0.2), METAL, round=0.4),
+            R((0.07, 0.1, 0.12), (-0.23, 0.02, -0.2), METAL, round=0.4),
+        ],
+        "HLM_Marksman": [
+            D((0.42, 0.4, 0.4), (0.0, 0.0, -0.16), CLOTH_DARK, seg=12),
+            T((0.66, 0.64, 0.03), (0.0, 0.0, -0.16), CLOTH_DARK, seg=16),
+            T((0.44, 0.42, 0.05), (0.0, 0.0, -0.13), CLOTH, seg=14),
+            limb((-0.12, -0.16, -0.16), (-0.1, -0.3, -0.18), 0.04, 0.035, METAL, seg=8),
+            T((0.06, 0.06, 0.02), (-0.1, -0.31, -0.18), VISOR, rot=(90, 0, 0), seg=8),
+            R((0.04, 0.2, 0.03), (-0.2, -0.06, -0.17), METAL, round=0.4),
+        ],
+        "HLM_ShadowRecon": [
+            D((0.5, 0.48, 0.5), (0.0, 0.03, -0.2), CLOTH_DARK, seg=14),
+            R((0.5, 0.18, 0.38), (0.0, 0.15, -0.3), CLOTH_DARK, round=0.4),
+            T((0.12, 0.12, 0.09), (0.085, -0.24, -0.17), G_DARK, rot=(90, 0, 0), taper=0.8, seg=10),
+            T((0.12, 0.12, 0.09), (-0.085, -0.24, -0.17), G_DARK, rot=(90, 0, 0), taper=0.8, seg=10),
+            T((0.08, 0.08, 0.02), (0.085, -0.29, -0.17), VISOR, rot=(90, 0, 0), seg=10),
+            T((0.08, 0.08, 0.02), (-0.085, -0.29, -0.17), VISOR, rot=(90, 0, 0), seg=10),
+            R((0.42, 0.06, 0.04), (0.0, -0.2, -0.12), STRAP, round=0.45),
+            limb((-0.16, 0.1, -0.02), (-0.2, 0.16, 0.22), 0.012, 0.008, METAL, seg=5),
+        ],
+        "HLM_Bastion": [
+            dome(ARMOR, 0.52, 0.5, 0.56), rim(ARMOR, 0.54, 0.52),
+            R((0.1, 0.4, 0.3), (0.24, 0.02, -0.3), ARMOR, round=0.35),
+            R((0.1, 0.4, 0.3), (-0.24, 0.02, -0.3), ARMOR, round=0.35),
+            R((0.38, 0.04, 0.03), (0.0, -0.24, -0.25), METAL, round=0.45),
+            R((0.38, 0.04, 0.03), (0.0, -0.24, -0.33), METAL, round=0.45),
+            R((0.03, 0.04, 0.16), (0.0, -0.245, -0.3), METAL, round=0.45),
+            R((0.1, 0.28, 0.07), (0.0, 0.02, 0.06), ACCENT, round=0.45),
+        ],
+        "HLM_Juggernaut": [
+            D((0.56, 0.54, 0.6), (0.0, 0.0, -0.22), ARMOR, seg=14),
+            R((0.56, 0.5, 0.2), (0.0, 0.02, -0.3), ARMOR, round=0.3),
+            R((0.34, 0.04, 0.035), (0.0, -0.265, -0.17), VISOR, round=0.45),
+            R((0.5, 0.12, 0.14), (0.0, -0.22, -0.33), METAL, round=0.35),
+            R((0.07, 0.4, 0.09), (0.0, 0.0, 0.07), ACCENT, round=0.45),
+            S((0.08, 0.08, 0.08), (0.27, 0.0, -0.2), METAL, seg=8),
+            S((0.08, 0.08, 0.08), (-0.27, 0.0, -0.2), METAL, seg=8),
+        ],
+        "HLM_CombatEngineer": [
+            D((0.46, 0.46, 0.46), (0.0, 0.0, -0.18), ACCENT, seg=14),
+            T((0.58, 0.58, 0.03), (0.0, -0.03, -0.18), ACCENT, seg=16),
+            R((0.07, 0.42, 0.07), (0.0, 0.0, 0.04), CLOTH, round=0.45),
+            T((0.1, 0.1, 0.07), (0.0, -0.25, -0.1), METAL, rot=(80, 0, 0), taper=1.2, seg=10),
+            T((0.08, 0.08, 0.02), (0.0, -0.29, -0.1), VISOR, rot=(80, 0, 0), seg=10),
+            R((0.44, 0.03, 0.035), (0.0, -0.2, -0.14), STRAP, round=0.45),
+        ],
+        "HLM_HazardSpecialist": [
+            D((0.48, 0.46, 0.46), (0.0, 0.0, -0.18), ARMOR, seg=14),
+            R((0.48, 0.44, 0.24), (0.0, 0.04, -0.3), CLOTH_DARK, round=0.35),
+            R((0.34, 0.05, 0.1), (0.0, -0.21, -0.16), VISOR, round=0.45),
+            R((0.18, 0.1, 0.12), (0.0, -0.24, -0.3), METAL, round=0.45),
+            T((0.1, 0.1, 0.1), (0.12, -0.26, -0.33), ACCENT, rot=(90, 0, -35), taper=1.1, seg=10),
+            T((0.1, 0.1, 0.1), (-0.12, -0.26, -0.33), ACCENT, rot=(90, 0, 35), taper=1.1, seg=10),
+            T((0.08, 0.08, 0.02), (0.15, -0.31, -0.33), G_DARK, rot=(90, 0, -35), seg=10),
+            T((0.08, 0.08, 0.02), (-0.15, -0.31, -0.33), G_DARK, rot=(90, 0, 35), seg=10),
+        ],
+        "HLM_OrdnanceExpert": [
+            D((0.54, 0.52, 0.56), (0.0, 0.02, -0.22), ARMOR, seg=14),
+            R((0.52, 0.48, 0.24), (0.0, 0.05, -0.32), ARMOR, round=0.3),
+            R((0.4, 0.06, 0.24), (0.0, -0.235, -0.24), VISOR, rot=(-6, 0, 0), round=0.3),
+            R((0.44, 0.06, 0.05), (0.0, -0.24, -0.1), METAL, round=0.45),
+            T((0.1, 0.1, 0.06), (0.0, 0.0, 0.06), ACCENT, seg=10),
+        ],
+        "HLM_MindController": [
+            T((0.46, 0.44, 0.06), (0.0, 0.0, -0.13), METAL, seg=16),
+            K((0.08, 0.08, 0.3), (0.0, -0.21, 0.02), VISOR, rot=(-12, 0, 0), seg=4),
+            K((0.06, 0.06, 0.2), (0.15, -0.15, -0.02), ACCENT, rot=(-10, 18, 0), seg=4),
+            K((0.06, 0.06, 0.2), (-0.15, -0.15, -0.02), ACCENT, rot=(-10, -18, 0), seg=4),
+            K((0.05, 0.05, 0.16), (0.21, 0.06, -0.05), ACCENT, rot=(0, 22, 0), seg=4),
+            K((0.05, 0.05, 0.16), (-0.21, 0.06, -0.05), ACCENT, rot=(0, -22, 0), seg=4),
+            S((0.07, 0.05, 0.07), (0.0, -0.235, -0.13), VISOR, seg=8),
+        ],
+        "HLM_ShockTrooper": [
+            dome(ARMOR, 0.48, 0.46, 0.48), rim(ARMOR, 0.5, 0.48),
+            R((0.07, 0.46, 0.14), (0.0, 0.03, 0.08), ACCENT, round=0.4),
+            R((0.07, 0.17, 0.22), (0.22, -0.12, -0.3), ARMOR, rot=(0, 0, -12), round=0.4),
+            R((0.07, 0.17, 0.22), (-0.22, -0.12, -0.3), ARMOR, rot=(0, 0, 12), round=0.4),
+            R((0.38, 0.05, 0.06), (0.0, -0.215, -0.17), VISOR, round=0.45),
+            R((0.14, 0.05, 0.05), (0.0, -0.225, -0.09), ACCENT, round=0.45),
+        ],
+    }
+
+
+# ----------------------------------------------------------------------------
+# 4. Ransel per kelas — origin = Socket_Back (permukaan punggung), isi ke +Y. Tali bahu ke depan.
+# ----------------------------------------------------------------------------
+def straps(z_top=0.24, z_bottom=-0.28):
+    return sym(lambda s: [R((0.06, 0.06, z_top - z_bottom), (0.13 * s, -0.02, (z_top + z_bottom) * 0.5), STRAP, round=0.4)])
+
+
+def backpacks():
+    return {
+        "BPK_Vanguard": straps() + [
+            R((0.4, 0.2, 0.44), (0.0, 0.1, 0.0), STRAP, round=0.3),
+            R((0.3, 0.08, 0.18), (0.0, 0.22, -0.08), CLOTH, round=0.35),
+            T((0.12, 0.12, 0.44), (0.0, 0.12, 0.28), CLOTH_DARK, rot=(0, 90, 0), seg=10),
+            R((0.42, 0.04, 0.04), (0.0, 0.21, 0.1), STRAP, round=0.45),
+        ],
+        "BPK_Marksman": straps() + [
+            R((0.36, 0.18, 0.42), (0.0, 0.09, 0.0), CLOTH_DARK, round=0.3),
+            R((0.22, 0.08, 0.16), (0.0, 0.21, 0.06), METAL, round=0.3),
+            R((0.12, 0.02, 0.04), (0.0, 0.25, 0.08), VISOR, round=0.3),
+            limb((0.13, 0.14, 0.2), (0.15, 0.16, 0.72), 0.012, 0.008, METAL, seg=5),
+            S((0.05, 0.05, 0.05), (0.15, 0.16, 0.73), VISOR, seg=8),
+        ],
+        "BPK_ShadowRecon": straps(0.2, -0.22) + [
+            R((0.28, 0.12, 0.34), (0.0, 0.06, 0.02), CLOTH_DARK, round=0.35),
+            T((0.09, 0.09, 0.3), (0.0, 0.1, -0.2), STRAP, rot=(0, 90, 0), seg=10),
+            R((0.05, 0.03, 0.1), (0.08, 0.135, 0.1), VISOR, round=0.4),
+        ],
+        "BPK_Bastion": straps() + [
+            R((0.34, 0.12, 0.38), (0.0, 0.06, 0.0), METAL, round=0.3),
+            R((0.58, 0.07, 0.74), (0.0, 0.16, -0.02), ARMOR, round=0.2),
+            R((0.1, 0.03, 0.56), (0.0, 0.205, -0.02), ACCENT, round=0.4),
+            R((0.44, 0.03, 0.06), (0.0, 0.2, 0.22), METAL, round=0.4),
+        ],
+        "BPK_Juggernaut": straps() + [
+            R((0.44, 0.22, 0.48), (0.0, 0.11, 0.0), METAL, round=0.25),
+            T((0.3, 0.3, 0.2), (0.0, 0.26, -0.04), G_DARK, rot=(0, 90, 0), seg=14),
+            T((0.14, 0.14, 0.22), (0.0, 0.26, -0.04), METAL, rot=(0, 90, 0), seg=10),
+            limb((-0.2, 0.08, -0.2), (-0.34, -0.06, -0.42), 0.03, 0.03, STRAP, seg=6),
+            R((0.46, 0.04, 0.06), (0.0, 0.23, 0.22), ACCENT, round=0.4),
+        ],
+        "BPK_CombatEngineer": straps() + [
+            R((0.4, 0.18, 0.42), (0.0, 0.09, 0.0), STRAP, round=0.3),
+            R((0.32, 0.12, 0.16), (0.0, 0.22, -0.08), ACCENT, round=0.3),
+            limb((0.14, 0.18, 0.14), (0.2, 0.2, 0.48), 0.025, 0.02, METAL, seg=6),
+            R((0.12, 0.04, 0.07), (0.21, 0.2, 0.5), METAL, rot=(0, -15, 0), round=0.3),
+            T((0.12, 0.12, 0.1), (-0.13, 0.22, 0.12), METAL, rot=(90, 0, 0), seg=10),
+            T((0.06, 0.06, 0.02), (-0.13, 0.275, 0.12), VISOR, rot=(90, 0, 0), seg=10),
+        ],
+        "BPK_HazardSpecialist": straps() + [
+            R((0.36, 0.08, 0.4), (0.0, 0.04, 0.0), STRAP, round=0.3),
+            T((0.17, 0.17, 0.44), (0.1, 0.17, 0.0), METAL, seg=12),
+            T((0.17, 0.17, 0.44), (-0.1, 0.17, 0.0), METAL, seg=12),
+            D((0.17, 0.17, 0.12), (0.1, 0.17, 0.22), METAL, seg=12),
+            D((0.17, 0.17, 0.12), (-0.1, 0.17, 0.22), METAL, seg=12),
+            T((0.18, 0.18, 0.05), (0.1, 0.17, -0.08), ACCENT, seg=12),
+            T((0.18, 0.18, 0.05), (-0.1, 0.17, -0.08), ACCENT, seg=12),
+            limb((0.16, 0.12, -0.2), (0.3, -0.05, -0.36), 0.02, 0.02, CLOTH, seg=6),
+        ],
+        "BPK_OrdnanceExpert": straps() + [
+            R((0.4, 0.1, 0.46), (0.0, 0.05, 0.0), STRAP, round=0.3),
+            R((0.44, 0.06, 0.06), (0.0, 0.13, -0.12), METAL, round=0.4),
+            R((0.44, 0.06, 0.06), (0.0, 0.13, 0.16), METAL, round=0.4),
+        ] + [p for x in (-0.13, 0.0, 0.13) for p in (
+            T((0.1, 0.1, 0.44), (x, 0.18, 0.04), CLOTH, seg=10),
+            K((0.1, 0.1, 0.14), (x, 0.18, 0.33), ACCENT, seg=10),
+            K((0.12, 0.12, 0.08), (x, 0.18, -0.2), G_DARK, rot=(180, 0, 0), seg=10))],
+        "BPK_MindController": straps() + [
+            R((0.32, 0.14, 0.4), (0.0, 0.07, 0.0), CLOTH_DARK, round=0.3),
+            T((0.3, 0.3, 0.06), (0.0, 0.17, 0.08), METAL, rot=(90, 0, 0), seg=16),
+            T((0.2, 0.2, 0.07), (0.0, 0.19, 0.08), VISOR, rot=(90, 0, 0), seg=16),
+            S((0.09, 0.05, 0.09), (0.0, 0.23, 0.08), ACCENT, seg=10),
+            K((0.06, 0.06, 0.32), (0.12, 0.1, 0.36), ACCENT, rot=(0, 15, 0), seg=4),
+            K((0.06, 0.06, 0.32), (-0.12, 0.1, 0.36), ACCENT, rot=(0, -15, 0), seg=4),
+        ],
+        "BPK_ShockTrooper": straps() + [
+            R((0.38, 0.16, 0.4), (0.0, 0.08, 0.02), ARMOR, round=0.3),
+            T((0.14, 0.14, 0.3), (0.13, 0.2, -0.02), METAL, seg=12),
+            T((0.14, 0.14, 0.3), (-0.13, 0.2, -0.02), METAL, seg=12),
+            T((0.15, 0.15, 0.1), (0.13, 0.2, -0.22), G_DARK, taper=1.3, seg=12),
+            T((0.15, 0.15, 0.1), (-0.13, 0.2, -0.22), G_DARK, taper=1.3, seg=12),
+            K((0.12, 0.12, 0.16), (0.13, 0.2, -0.34), VISOR, rot=(180, 0, 0), seg=10),
+            K((0.12, 0.12, 0.16), (-0.13, 0.2, -0.34), VISOR, rot=(180, 0, 0), seg=10),
+            R((0.42, 0.04, 0.06), (0.0, 0.17, 0.2), ACCENT, round=0.4),
+        ],
+    }
+
+
+# ----------------------------------------------------------------------------
+# 5. Senjata — origin = pegangan, laras ke -Y. Popor CLOTH (warna kelas), logam METAL/G_*.
+# ----------------------------------------------------------------------------
+def grip(z=-0.06):
+    return [R((0.05, 0.07, 0.15), (0.0, 0.01, z), G_DARK, rot=(12, 0, 0), round=0.35),
+            R((0.04, 0.1, 0.02), (0.0, -0.04, -0.01), G_DARK, round=0.4)]  # pelindung pelatuk
+
+
+def weapons():
+    return {
+        "WPN_AssaultRifle": grip() + [
+            R((0.08, 0.4, 0.12), (0.0, -0.12, 0.07), METAL, round=0.25),
+            R((0.07, 0.2, 0.09), (0.0, -0.4, 0.07), ACCENT, round=0.3),                    # handguard
+            limb((0.0, -0.48, 0.09), (0.0, -0.66, 0.09), 0.02, 0.02, G_DARK, seg=8),        # laras
+            T((0.05, 0.05, 0.07), (0.0, -0.67, 0.09), G_DARK, rot=(90, 0, 0), seg=8),
+            R((0.07, 0.24, 0.1), (0.0, 0.2, 0.05), CLOTH, round=0.3),                       # popor
+            R((0.05, 0.08, 0.18), (0.0, -0.18, -0.06), G_MID, rot=(-14, 0, 0), round=0.3),  # magasin
+            R((0.03, 0.26, 0.02), (0.0, -0.14, 0.14), G_DARK, round=0.3),                  # rel
+            R((0.045, 0.11, 0.05), (0.0, -0.12, 0.17), G_DARK, round=0.35),                # optik
+            T((0.04, 0.04, 0.01), (0.0, -0.18, 0.17), VISOR, rot=(90, 0, 0), seg=8),
+        ],
+        "WPN_Carbine": grip() + [
+            R((0.08, 0.32, 0.12), (0.0, -0.1, 0.07), METAL, round=0.25),
+            R((0.07, 0.14, 0.09), (0.0, -0.32, 0.07), CLOTH_DARK, round=0.3),
+            limb((0.0, -0.38, 0.09), (0.0, -0.52, 0.09), 0.018, 0.018, G_DARK, seg=8),
+            R((0.035, 0.12, 0.09), (0.0, 0.14, 0.06), CLOTH, round=0.4),
+            R((0.06, 0.04, 0.12), (0.0, 0.21, 0.04), CLOTH, round=0.4),
+            R((0.05, 0.08, 0.15), (0.0, -0.15, -0.05), G_MID, rot=(-10, 0, 0), round=0.3),
+            R((0.04, 0.07, 0.05), (0.0, -0.08, 0.155), VISOR, round=0.4),
+        ],
+        "WPN_PDW": grip() + [
+            R((0.08, 0.26, 0.13), (0.0, -0.06, 0.07), METAL, round=0.3),
+            limb((0.0, -0.19, 0.09), (0.0, -0.28, 0.09), 0.022, 0.022, G_DARK, seg=8),
+            R((0.05, 0.07, 0.22), (0.0, -0.11, -0.08), G_MID, round=0.3),
+            R((0.03, 0.18, 0.03), (0.0, 0.14, 0.07), CLOTH, round=0.4),
+            R((0.05, 0.03, 0.09), (0.0, 0.23, 0.05), CLOTH, round=0.4),
+            R((0.04, 0.06, 0.04), (0.0, -0.06, 0.155), VISOR, round=0.4),
+            R((0.085, 0.1, 0.03), (0.0, -0.14, 0.14), ACCENT, round=0.3),
+        ],
+        "WPN_Pistol": [
+            R((0.05, 0.2, 0.07), (0.0, -0.07, 0.06), METAL, round=0.3),
+            R((0.05, 0.07, 0.14), (0.0, 0.0, -0.03), G_DARK, rot=(-12, 0, 0), round=0.35),
+            R((0.03, 0.07, 0.02), (0.0, -0.06, 0.0), G_DARK, round=0.4),
+            T((0.03, 0.03, 0.03), (0.0, -0.18, 0.07), G_BLACK, rot=(90, 0, 0), seg=8),
+            R((0.052, 0.04, 0.02), (0.0, -0.05, 0.1), ACCENT, round=0.4),
+        ],
+        "WPN_Shotgun": grip() + [
+            R((0.09, 0.28, 0.12), (0.0, -0.08, 0.07), METAL, round=0.25),
+            limb((0.0, -0.22, 0.1), (0.0, -0.62, 0.1), 0.03, 0.03, G_DARK, seg=10),
+            limb((0.0, -0.22, 0.04), (0.0, -0.56, 0.04), 0.025, 0.025, G_MID, seg=8),
+            R((0.08, 0.14, 0.07), (0.0, -0.38, 0.035), CLOTH, round=0.35),                 # pompa
+            R((0.07, 0.26, 0.1), (0.0, 0.18, 0.04), CLOTH, round=0.3),
+            R((0.075, 0.04, 0.12), (0.0, 0.3, 0.02), G_DARK, round=0.35),
+            R((0.03, 0.08, 0.03), (0.0, -0.1, 0.145), VISOR, round=0.4),
+        ],
+        "WPN_SniperRifle": grip() + [
+            R((0.08, 0.42, 0.12), (0.0, -0.12, 0.07), METAL, round=0.25),
+            limb((0.0, -0.32, 0.09), (0.0, -0.94, 0.09), 0.022, 0.018, G_DARK, seg=8),
+            T((0.06, 0.06, 0.09), (0.0, -0.98, 0.09), G_DARK, rot=(90, 0, 0), seg=8),
+            R((0.07, 0.32, 0.12), (0.0, 0.24, 0.04), CLOTH, round=0.3),
+            R((0.07, 0.06, 0.06), (0.0, 0.18, 0.13), CLOTH, round=0.4),                   # sandaran pipi
+            T((0.07, 0.07, 0.3), (0.0, -0.12, 0.2), G_DARK, rot=(90, 0, 0), seg=10),
+            T((0.09, 0.09, 0.06), (0.0, -0.28, 0.2), G_DARK, rot=(90, 0, 0), seg=10),
+            T((0.07, 0.07, 0.01), (0.0, -0.31, 0.2), VISOR, rot=(90, 0, 0), seg=10),
+            limb((0.02, -0.6, 0.06), (0.07, -0.66, -0.12), 0.012, 0.01, METAL, seg=6),      # bipod
+            limb((-0.02, -0.6, 0.06), (-0.07, -0.66, -0.12), 0.012, 0.01, METAL, seg=6),
+        ],
+        "WPN_HeavyCannon": [
+            T((0.17, 0.17, 0.7), (0.0, -0.32, 0.1), METAL, rot=(90, 0, 0), seg=12),
+            T((0.21, 0.21, 0.1), (0.0, -0.68, 0.1), G_DARK, rot=(90, 0, 0), taper=1.15, seg=12),
+            T((0.09, 0.09, 0.02), (0.0, -0.735, 0.1), VISOR, rot=(90, 0, 0), seg=12),
+            T((0.2, 0.2, 0.04), (0.0, -0.2, 0.1), ACCENT, rot=(90, 0, 0), seg=12),
+            T((0.2, 0.2, 0.04), (0.0, -0.45, 0.1), ACCENT, rot=(90, 0, 0), seg=12),
+            T((0.24, 0.24, 0.14), (0.0, 0.02, -0.07), G_DARK, rot=(0, 90, 0), seg=14),     # drum
+            R((0.05, 0.07, 0.15), (0.0, 0.0, -0.03), STRAP, round=0.35),
+            R((0.07, 0.24, 0.07), (0.0, -0.24, 0.22), CLOTH, round=0.35),                  # pegangan atas
+            R((0.16, 0.14, 0.05), (0.0, 0.1, 0.16), ARMOR, round=0.35),
+        ],
+    }
+
+
+# ----------------------------------------------------------------------------
+# 6. Auto-Turret — kaki di origin, tinggi +-1.2 m, laras ke -Y.
+# ----------------------------------------------------------------------------
+def turret():
+    prims = [
+        T((0.5, 0.5, 0.12), (0.0, 0.0, 0.2), G_DARK, seg=14),
+        T((0.2, 0.2, 0.42), (0.0, 0.0, 0.46), G_MID, taper=0.85, seg=12),
+        T((0.4, 0.4, 0.08), (0.0, 0.0, 0.66), METAL, seg=14),
+        R((0.62, 0.62, 0.4), (0.0, 0.03, 0.88), ARMOR, round=0.25),
+        R((0.66, 0.36, 0.08), (0.0, -0.08, 1.1), CLOTH, round=0.4),
+        R((0.34, 0.06, 0.11), (0.0, -0.32, 0.93), G_DARK, round=0.4),
+        R((0.26, 0.04, 0.06), (0.0, -0.345, 0.93), VISOR, round=0.45),
+        R((0.2, 0.26, 0.24), (0.4, 0.06, 0.86), METAL, round=0.3),                       # kotak amunisi
+        R((0.14, 0.02, 0.06), (0.4, -0.08, 0.92), ACCENT, round=0.4),
+        limb((-0.2, 0.18, 1.12), (-0.2, 0.2, 1.4), 0.015, 0.01, METAL, seg=6),
+        S((0.06, 0.06, 0.06), (-0.2, 0.2, 1.41), VISOR, seg=8),
+    ]
+    for x in (0.11, -0.11):
+        prims += [
+            limb((x, -0.3, 0.8), (x, -0.86, 0.8), 0.035, 0.03, G_DARK, seg=8),
+            T((0.1, 0.1, 0.12), (x, -0.84, 0.8), METAL, rot=(90, 0, 0), seg=10),
+            T((0.11, 0.11, 0.06), (x, -0.5, 0.8), METAL, rot=(90, 0, 0), seg=10),
+        ]
+    for angle in (0.0, 120.0, 240.0):  # kaki tripod
+        a = math.radians(angle)
+        top = (math.sin(a) * 0.15, math.cos(a) * 0.15, 0.22)
+        foot = (math.sin(a) * 0.5, math.cos(a) * 0.5, 0.04)
+        prims += [limb(top, foot, 0.04, 0.035, STRAP, seg=8),
+                  R((0.14, 0.14, 0.05), (foot[0], foot[1], 0.025), G_DARK, round=0.4)]
+    return {"DEP_AutoTurret": prims}
+
+
+# ----------------------------------------------------------------------------
+# 7. Mutasi alien — origin = socket Crabman v2.
+# ----------------------------------------------------------------------------
+def mutations():
+    leap = sym(lambda s: [
+        limb((0.24 * s, 0.14, 0.02), (0.36 * s, 0.5, 0.38), 0.075, 0.06, SKIN, seg=8),   # paha naik ke belakang
+        S((0.14, 0.14, 0.14), (0.36 * s, 0.5, 0.38), ARMOR, seg=8),
+        limb((0.36 * s, 0.5, 0.38), (0.4 * s, 0.62, -0.46), 0.06, 0.035, SKIN, seg=8),  # betis ke lantai
+        R((0.14, 0.24, 0.06), (0.4 * s, 0.56, -0.52), G_DARK, round=0.4),               # telapak (lantai -0.56)
+        K((0.08, 0.08, 0.2), (0.36 * s, 0.6, 0.46), ACCENT, rot=(-40, 0, 0), seg=6),    # duri lutut
+    ])
+    plating = sym(lambda s: [
+        R((0.08, 0.7, 0.38), (0.52 * s, 0.0, 0.32), ARMOR, rot=(0, 14 * s, 0), round=0.3),
+        R((0.09, 0.56, 0.06), (0.55 * s, 0.0, 0.5), METAL, rot=(0, 14 * s, 0), round=0.4),
+        S((0.07, 0.07, 0.07), (0.57 * s, -0.22, 0.3), METAL, seg=8),
+        S((0.07, 0.07, 0.07), (0.57 * s, 0.22, 0.3), METAL, seg=8),
+    ]) + [R((0.5, 0.07, 0.18), (0.0, -0.3, 0.14), ARMOR, rot=(-15, 0, 0), round=0.4)]  # pelat perut
+    return {
+        "MUT_HeadCarapace": [
+            D((0.46, 0.42, 0.24), (0.0, 0.0, -0.06), ARMOR, seg=12),
+            R((0.36, 0.1, 0.06), (0.0, -0.17, -0.03), ARMOR, rot=(-30, 0, 0), round=0.45),  # alis tulang
+            K((0.08, 0.08, 0.24), (0.12, 0.06, 0.08), ACCENT, rot=(-30, 20, 0), seg=6),
+            K((0.08, 0.08, 0.24), (-0.12, 0.06, 0.08), ACCENT, rot=(-30, -20, 0), seg=6),
+            K((0.1, 0.1, 0.32), (0.0, 0.1, 0.1), ACCENT, rot=(-40, 0, 0), seg=6),
+        ],
+        "MUT_AcidSpitter": [
+            S((0.36, 0.36, 0.32), (0.0, 0.04, 0.14), CLOTH, seg=12),
+            S((0.18, 0.18, 0.16), (0.12, 0.0, 0.26), ACCENT, seg=10),
+            S((0.12, 0.12, 0.1), (-0.08, 0.12, 0.28), ACCENT, seg=8),
+            limb((-0.08, -0.06, 0.22), (-0.14, -0.46, 0.3), 0.06, 0.045, SKIN, seg=8),
+            T((0.15, 0.15, 0.12), (-0.14, -0.5, 0.31), CLOTH, rot=(-80, 0, 0), taper=1.4, seg=10),
+            S((0.08, 0.08, 0.08), (-0.14, -0.57, 0.32), VISOR, seg=8),
+        ],
+        "MUT_LeapLegs": leap,
+        "MUT_BlastPlating": plating,
+        "MUT_FireGland": [
+            S((0.26, 0.26, 0.22), (0.0, 0.1, 0.1), VISOR, seg=12),
+            S((0.16, 0.16, 0.14), (0.09, 0.18, 0.2), ACCENT, seg=10),
+            limb((0.0, 0.02, 0.12), (0.0, -0.12, 0.2), 0.035, 0.03, G_DARK, seg=8),
+            T((0.08, 0.08, 0.05), (0.0, -0.14, 0.21), G_DARK, rot=(-60, 0, 0), taper=1.3, seg=10),
+            R((0.24, 0.04, 0.04), (0.0, 0.1, 0.21), ARMOR, round=0.45),
+        ],
+    }
+
+
+# ----------------------------------------------------------------------------
+# 8. Ratu Induk (boss 2x2) — satu FBX per organ, origin = pusat organ.
+# ----------------------------------------------------------------------------
+def boss():
+    floor = -0.9  # organ inti di y_u = -0.1 → lantai z_b = -1 - (-0.1)
+    core = [
+        S((2.7, 2.7, 1.3), (0.0, 0.1, -0.15), SKIN, seg=16),                     # perut
+        D((3.0, 2.9, 1.7), (0.0, 0.15, 0.05), ARMOR, rot=(-4, 0, 0), seg=18),     # karapas besar
+        D((2.0, 1.9, 1.5), (0.0, 0.35, 0.35), ARMOR, rot=(-6, 0, 0), seg=16),     # lempeng atas
+        T((3.05, 2.95, 0.08), (0.0, 0.15, 0.06), ACCENT, seg=18),                # bibir karapas
+        S((1.5, 1.0, 0.9), (0.0, -1.2, -0.05), SKIN, seg=14),                     # kepala depan
+        D((1.3, 0.8, 0.5), (0.0, -1.2, 0.18), ARMOR, rot=(-12, 0, 0), seg=14),    # pelindung kepala
+        S((0.16, 0.16, 0.16), (0.35, -1.62, 0.1), VISOR, seg=10),                 # mata
+        S((0.16, 0.16, 0.16), (-0.35, -1.62, 0.1), VISOR, seg=10),
+        S((0.11, 0.11, 0.11), (0.6, -1.5, 0.18), VISOR, seg=8),
+        S((0.11, 0.11, 0.11), (-0.6, -1.5, 0.18), VISOR, seg=8),
+        K((0.16, 0.12, 0.5), (0.25, -1.72, -0.32), G_DARK, rot=(150, 0, 10), seg=8),   # mandibula
+        K((0.16, 0.12, 0.5), (-0.25, -1.72, -0.32), G_DARK, rot=(150, 0, -10), seg=8),
+    ]
+    for x, h in ((-0.7, 0.55), (0.0, 0.8), (0.7, 0.55)):                       # duri punggung
+        core.append(K((0.28, 0.28, h), (x, 0.55, 1.0 + h * 0.3), ACCENT, rot=(20, -x * 15, 0), seg=8))
+    for x, y in ((0.9, 0.9), (-0.9, 0.9), (0.5, -0.3), (-0.5, -0.3)):          # pustul menyala
+        core.append(S((0.2, 0.2, 0.14), (x, y, 0.78 - abs(y) * 0.12), VISOR, seg=8))
+    for side in (1.0, -1.0):                                                    # 3 pasang kaki beruas
+        for y in (-0.45, 0.35, 1.1):
+            hip = (1.2 * side, y, -0.25)
+            knee = (1.75 * side, y + 0.05, 0.1)
+            foot = (1.95 * side, y + 0.1, floor + 0.08)
+            core += [limb(hip, knee, 0.16, 0.13, SKIN, seg=10),
+                     S((0.26, 0.26, 0.26), knee, ARMOR, seg=10),
+                     limb(knee, foot, 0.13, 0.07, SKIN, seg=10),
+                     K((0.16, 0.16, 0.18), (foot[0], foot[1], floor + 0.09), G_DARK, rot=(180, 0, 0), seg=8)]
+    crown = [
+        S((0.86, 0.86, 0.56), (0.0, 0.0, -0.04), SKIN, seg=16),                  # otak
+        R((0.06, 0.7, 0.04), (0.0, 0.0, 0.23), CLOTH_DARK, round=0.45),          # lekuk otak
+        R((0.5, 0.05, 0.04), (0.0, 0.12, 0.2), CLOTH_DARK, round=0.45),
+        T((1.02, 1.02, 0.14), (0.0, 0.0, -0.24), ARMOR, seg=18),                 # cincin dasar
+        T((1.08, 1.08, 0.04), (0.0, 0.0, -0.16), ACCENT, seg=18),
+    ]
+    for i in range(7):
+        a = math.radians(i * (360.0 / 7.0))
+        h = 0.62 if i == 0 else 0.42
+        crown.append(K((0.15, 0.15, h), (math.sin(a) * 0.45, -math.cos(a) * 0.45, -0.1 + h * 0.45),
+                       VISOR, rot=(22 * math.cos(a), 22 * math.sin(a), 0), seg=5))
+    cannon = [
+        S((0.6, 0.7, 0.6), (0.0, 0.42, 0.0), ARMOR, seg=14),                      # pangkal otot
+        limb((0.0, 0.3, 0.0), (0.0, -0.6, 0.0), 0.21, 0.17, CLOTH, seg=14),       # tabung asam
+        T((0.5, 0.5, 0.07), (0.0, 0.0, 0.0), ARMOR, rot=(90, 0, 0), seg=14),      # rusuk
+        T((0.46, 0.46, 0.07), (0.0, -0.28, 0.0), ARMOR, rot=(90, 0, 0), seg=14),
+        T((0.42, 0.42, 0.18), (0.0, -0.64, 0.0), ARMOR, rot=(90, 0, 0), taper=1.5, seg=14),  # moncong mekar
+        T((0.28, 0.28, 0.03), (0.0, -0.74, 0.0), VISOR, rot=(90, 0, 0), seg=14),
+        S((0.24, 0.24, 0.22), (0.0, 0.06, 0.24), ACCENT, seg=10),                 # kantung asam
+        S((0.16, 0.16, 0.14), (0.12, -0.18, 0.2), ACCENT, seg=8),
+    ]
+    # Cakar kiri: sisi luar = +X Blender. Organ di y_u = -0.35 → lantai z_b = -0.65.
+    claw = [
+        S((0.5, 0.5, 0.46), (-0.15, 0.1, 0.32), ARMOR, seg=12),                    # bahu
+        limb((-0.1, 0.1, 0.3), (0.25, -0.05, 0.42), 0.15, 0.12, SKIN, seg=10),     # lengan atas keluar
+        S((0.26, 0.26, 0.26), (0.25, -0.05, 0.42), ARMOR, seg=10),                 # siku
+        limb((0.25, -0.05, 0.42), (0.18, -0.35, -0.42), 0.12, 0.09, SKIN, seg=10),  # lengan bawah turun
+        S((0.3, 0.36, 0.26), (0.18, -0.38, -0.46), ARMOR, seg=12),                  # pergelangan
+        K((0.18, 0.12, 0.5), (0.24, -0.66, -0.5), ACCENT, rot=(-95, 0, -8), seg=8),  # bilah cakar
+        K((0.14, 0.1, 0.36), (0.06, -0.6, -0.55), ACCENT, rot=(-100, 0, 12), seg=8),
+        K((0.12, 0.12, 0.42), (-0.12, 0.2, 0.66), ACCENT, rot=(-20, -20, 0), seg=6),  # duri bahu
+    ]
+    sac = [
+        S((0.92, 0.92, 0.86), (0.0, 0.0, -0.08), SKIN, seg=14),
+        S((0.5, 0.5, 0.46), (0.28, 0.2, 0.22), SKIN, seg=12),
+        S((0.24, 0.24, 0.24), (0.32, -0.3, 0.06), VISOR, seg=10),
+        S((0.22, 0.22, 0.22), (-0.3, -0.26, -0.04), VISOR, seg=10),
+        S((0.2, 0.2, 0.2), (0.02, -0.4, -0.28), VISOR, seg=10),
+        S((0.18, 0.18, 0.18), (-0.2, 0.3, 0.24), VISOR, seg=10),
+        S((0.16, 0.16, 0.16), (0.4, 0.1, -0.2), VISOR, seg=10),
+        limb((-0.1, -0.44, 0.24), (0.1, -0.4, -0.36), 0.03, 0.025, CLOTH, seg=6),  # urat
+        limb((0.44, -0.1, 0.28), (0.36, -0.2, -0.3), 0.03, 0.025, CLOTH, seg=6),
+        T((0.56, 0.56, 0.14), (0.0, 0.0, -0.58), G_DARK, taper=0.7, seg=12),       # tangkai ke lantai
+    ]
+    return {"BOSS_Core": (core, False), "BOSS_Crown": (crown, False), "BOSS_Cannon": (cannon, False),
+            "BOSS_ClawL": (claw, False), "BOSS_ClawR": (claw, True), "BOSS_Sac": (sac, False)}
+
+
+# ----------------------------------------------------------------------------
+# Ekspor
+# ----------------------------------------------------------------------------
 def parse_args():
     argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
-    fbx_dir = argv[0] if len(argv) > 0 else os.path.join(os.path.dirname(bpy.data.filepath or "."), "fbx")
+    model_dir = argv[0] if len(argv) > 0 else os.path.join(os.path.dirname(bpy.data.filepath or "."), "Models")
     blend_path = argv[1] if len(argv) > 1 else ""
-    return fbx_dir, blend_path
+    return model_dir, blend_path
 
 
 def reset_scene():
@@ -66,557 +764,57 @@ def palette_material():
     return mat
 
 
-# ----------------------------------------------------------------------------
-# Primitive: bentuk satuan (muat di kubus 1x1x1, pusat di origin) lalu diskalakan ke `size`,
-# diputar `rot` (derajat XYZ) dan digeser ke `center`. Silinder/kerucut berporos Z.
-# ----------------------------------------------------------------------------
-def P(kind, size, center, column, rot=(0.0, 0.0, 0.0), segments=8):
-    return (kind, size, center, column, rot, segments)
-
-
-def B(size, center, column, rot=(0.0, 0.0, 0.0)):
-    return P(BOX, size, center, column, rot)
-
-
-def C(size, center, column, rot=(0.0, 0.0, 0.0), segments=8):
-    return P(CYL, size, center, column, rot, segments)
-
-
-def S(size, center, column, rot=(0.0, 0.0, 0.0), segments=8):
-    return P(SPH, size, center, column, rot, segments)
-
-
-def K(size, center, column, rot=(0.0, 0.0, 0.0), segments=6):
-    return P(CONE, size, center, column, rot, segments)
-
-
-def create_unit_shape(bm, kind, segments):
-    if kind == BOX:
-        return bmesh.ops.create_cube(bm, size=1.0)["verts"]
-    if kind == SPH:
-        try:
-            return bmesh.ops.create_uvsphere(bm, u_segments=segments, v_segments=max(4, segments - 2), radius=0.5)["verts"]
-        except TypeError:  # Blender < 3.0
-            return bmesh.ops.create_uvsphere(bm, u_segments=segments, v_segments=max(4, segments - 2), diameter=0.5)["verts"]
-    radius_top = 0.5 if kind == CYL else 0.0
-    try:
-        return bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=segments,
-                                     radius1=0.5, radius2=radius_top, depth=1.0)["verts"]
-    except TypeError:
-        return bmesh.ops.create_cone(bm, cap_ends=True, cap_tris=False, segments=segments,
-                                     diameter1=0.5, diameter2=radius_top, depth=1.0)["verts"]
-
-
-def add_prim(bm, uv_layer, spec, mirror_x=False):
-    kind, size, center, column, rot, segments = spec
-    verts = create_unit_shape(bm, kind, segments)
-    rx, ry, rz = rot
-    cx, cy, cz = center
-    if mirror_x:
-        # Cermin bidang YZ: x → -x, rotasi Y & Z berbalik tanda.
-        cx, ry, rz = -cx, -ry, -rz
-    scale = Matrix.Diagonal((size[0], size[1], size[2], 1.0))
-    rotation = Euler([math.radians(rx), math.radians(ry), math.radians(rz)], 'XYZ').to_matrix().to_4x4()
-    matrix = Matrix.Translation(Vector((cx, cy, cz))) @ rotation @ scale
-    bmesh.ops.transform(bm, matrix=matrix, verts=verts)
-
-    uv = ((column + 0.5) * CELL, 0.5 * CELL)
-    for face in {f for v in verts for f in v.link_faces}:
-        for loop in face.loops:
-            loop[uv_layer].uv = uv
-
-
-def make_mesh(name, prims, parent, collection, material, bevel=0.015, mirror_x=False):
-    mesh = bpy.data.meshes.new(name)
-    bm = bmesh.new()
-    uv_layer = bm.loops.layers.uv.new("UVMap")
-    for spec in prims:
-        add_prim(bm, uv_layer, spec, mirror_x)
-    if mirror_x:
-        # Cermin membalik winding; kembalikan supaya normal tetap keluar.
-        bmesh.ops.reverse_faces(bm, faces=bm.faces)
-    bm.to_mesh(mesh)
-    bm.free()
-
-    obj = bpy.data.objects.new(name, mesh)
-    collection.objects.link(obj)
-    obj.parent = parent
-    mesh.materials.append(material)
-    for poly in mesh.polygons:
-        poly.use_smooth = False
-
-    if bevel > 0.0:
-        modifier = obj.modifiers.new("Bevel", 'BEVEL')
-        modifier.width = bevel
-        modifier.segments = 1
-        modifier.limit_method = 'ANGLE'
-        modifier.angle_limit = math.radians(50.0)  # hanya sudut balok; sisi silinder/bola tetap hemat
-    return obj
-
-
-def new_root(name):
-    collection = bpy.data.collections.new(name)
-    bpy.context.scene.collection.children.link(collection)
-    root = bpy.data.objects.new(name, None)
-    root.empty_display_type = 'PLAIN_AXES'
-    root.empty_display_size = 0.2
-    collection.objects.link(root)
-    return root, collection
-
-
-def asset(name, prims, material, bevel=0.015, mirror_x=False):
-    """Satu aset = root empty + satu mesh (1 draw call per aksesori)."""
-    root, col = new_root(name)
-    make_mesh(name + "_Mesh", prims, root, col, material, bevel, mirror_x)
-    return root
-
-
-# ----------------------------------------------------------------------------
-# 1. Helm per kelas — origin = Socket_Head (puncak kepala). Kepala: x +-0.2, y +-0.19, z -0.39..-0.01.
-# ----------------------------------------------------------------------------
-def helmets():
-    shell = lambda h=0.18, col=ARMOR, w=0.48, d=0.46: B((w, d, h), (0.0, 0.0, -0.02 - h * 0.25), col)
-    return {
-        # Vanguard: helm tempur standar, sisi telinga & visor strip.
-        "HLM_Vanguard": [
-            shell(),
-            B((0.5, 0.38, 0.14), (0.0, 0.03, -0.15), ARMOR),
-            B((0.4, 0.05, 0.07), (0.0, -0.225, -0.17), VISOR),
-            B((0.08, 0.3, 0.05), (0.0, 0.0, 0.06), ACCENT),
-        ],
-        # Marksman: topi boonie bertepi lebar + monokular bidik di mata kanan.
-        "HLM_Marksman": [
-            B((0.44, 0.42, 0.1), (0.0, 0.0, -0.03), CLOTH_DARK),
-            C((0.66, 0.64, 0.025), (0.0, 0.0, -0.08), CLOTH_DARK, segments=10),
-            B((0.46, 0.44, 0.04), (0.0, 0.0, -0.06), CLOTH),
-            C((0.07, 0.07, 0.12), (-0.09, -0.25, -0.18), METAL, (90.0, 0.0, 0.0)),
-            C((0.06, 0.06, 0.02), (-0.09, -0.315, -0.18), VISOR, (90.0, 0.0, 0.0)),
-        ],
-        # Shadow Recon: tudung kain + kacamata malam 2 lensa + antena pendek.
-        "HLM_ShadowRecon": [
-            B((0.48, 0.44, 0.08), (0.0, 0.02, -0.01), CLOTH_DARK),
-            B((0.06, 0.44, 0.36), (0.22, 0.02, -0.17), CLOTH_DARK),
-            B((0.06, 0.44, 0.36), (-0.22, 0.02, -0.17), CLOTH_DARK),
-            B((0.48, 0.08, 0.4), (0.0, 0.22, -0.18), CLOTH_DARK),
-            B((0.36, 0.05, 0.06), (0.0, -0.215, -0.16), STRAP),
-            C((0.09, 0.09, 0.08), (0.085, -0.25, -0.16), VISOR, (90.0, 0.0, 0.0)),
-            C((0.09, 0.09, 0.08), (-0.085, -0.25, -0.16), VISOR, (90.0, 0.0, 0.0)),
-            C((0.015, 0.015, 0.22), (-0.16, 0.12, 0.08), METAL, (0.0, 15.0, 0.0), segments=4),
-        ],
-        # Bastion: helm berat tertutup dengan jeruji pelindung wajah.
-        "HLM_Bastion": [
-            shell(0.22, ARMOR, 0.52, 0.5),
-            B((0.08, 0.44, 0.3), (0.235, 0.02, -0.2), ARMOR),
-            B((0.08, 0.44, 0.3), (-0.235, 0.02, -0.2), ARMOR),
-            B((0.4, 0.04, 0.03), (0.0, -0.235, -0.14), METAL),
-            B((0.4, 0.04, 0.03), (0.0, -0.235, -0.22), METAL),
-            B((0.03, 0.04, 0.2), (0.0, -0.235, -0.2), METAL),
-            B((0.12, 0.2, 0.04), (0.0, 0.05, 0.08), ACCENT),
-        ],
-        # Juggernaut: kubah tebal bergerigi, visor celah sempit.
-        "HLM_Juggernaut": [
-            B((0.56, 0.54, 0.26), (0.0, 0.0, -0.1), ARMOR),
-            B((0.4, 0.4, 0.08), (0.0, 0.02, 0.06), ARMOR),
-            B((0.36, 0.04, 0.04), (0.0, -0.275, -0.15), VISOR),
-            B((0.56, 0.1, 0.14), (0.0, -0.24, -0.3), METAL),
-            B((0.06, 0.36, 0.06), (0.0, 0.0, 0.12), ACCENT),
-            B((0.1, 0.1, 0.06), (0.24, 0.0, -0.04), METAL),
-            B((0.1, 0.1, 0.06), (-0.24, 0.0, -0.04), METAL),
-        ],
-        # Combat Engineer: helm proyek + lampu kepala.
-        "HLM_CombatEngineer": [
-            B((0.44, 0.44, 0.14), (0.0, 0.0, -0.04), ACCENT),
-            B((0.56, 0.56, 0.03), (0.0, -0.02, -0.11), ACCENT),
-            B((0.06, 0.4, 0.04), (0.0, 0.0, 0.04), CLOTH),
-            C((0.1, 0.1, 0.06), (0.0, -0.245, -0.05), METAL, (90.0, 0.0, 0.0)),
-            C((0.08, 0.08, 0.02), (0.0, -0.28, -0.05), VISOR, (90.0, 0.0, 0.0)),
-        ],
-        # Hazard Specialist: tudung armor + respirator dengan 2 tabung filter.
-        "HLM_HazardSpecialist": [
-            shell(0.16, ARMOR),
-            B((0.5, 0.44, 0.24), (0.0, 0.03, -0.2), CLOTH_DARK),
-            B((0.32, 0.05, 0.1), (0.0, -0.215, -0.15), VISOR),
-            B((0.2, 0.1, 0.14), (0.0, -0.24, -0.3), METAL),
-            C((0.1, 0.1, 0.1), (0.13, -0.27, -0.32), ACCENT, (90.0, 0.0, -30.0)),
-            C((0.1, 0.1, 0.1), (-0.13, -0.27, -0.32), ACCENT, (90.0, 0.0, 30.0)),
-        ],
-        # Ordnance Expert: helm penjinak bom, visor besar.
-        "HLM_OrdnanceExpert": [
-            B((0.52, 0.5, 0.2), (0.0, 0.0, -0.06), ARMOR),
-            B((0.5, 0.44, 0.24), (0.0, 0.04, -0.24), ARMOR),
-            B((0.42, 0.05, 0.22), (0.0, -0.23, -0.2), VISOR),
-            B((0.46, 0.06, 0.05), (0.0, -0.23, -0.07), METAL),
-            B((0.08, 0.08, 0.08), (0.0, 0.0, 0.06), ACCENT),
-        ],
-        # Mind Controller: lingkar psionik + 3 kristal.
-        "HLM_MindController": [
-            B((0.46, 0.05, 0.06), (0.0, -0.215, -0.12), METAL),
-            B((0.46, 0.05, 0.06), (0.0, 0.215, -0.12), METAL),
-            B((0.05, 0.46, 0.06), (0.225, 0.0, -0.12), METAL),
-            B((0.05, 0.46, 0.06), (-0.225, 0.0, -0.12), METAL),
-            K((0.08, 0.08, 0.26), (0.0, -0.215, 0.0), VISOR, segments=4),
-            K((0.06, 0.06, 0.18), (0.16, -0.16, -0.04), ACCENT, (0.0, 12.0, 0.0), segments=4),
-            K((0.06, 0.06, 0.18), (-0.16, -0.16, -0.04), ACCENT, (0.0, -12.0, 0.0), segments=4),
-            S((0.07, 0.07, 0.07), (0.0, -0.245, -0.12), VISOR, segments=6),
-        ],
-        # Shock Trooper: helm agresif dengan jambul + pelindung pipi.
-        "HLM_ShockTrooper": [
-            shell(0.16, ARMOR),
-            B((0.08, 0.44, 0.12), (0.0, 0.02, 0.07), ACCENT),
-            B((0.08, 0.16, 0.24), (0.23, -0.12, -0.2), ARMOR, (0.0, 0.0, -10.0)),
-            B((0.08, 0.16, 0.24), (-0.23, -0.12, -0.2), ARMOR, (0.0, 0.0, 10.0)),
-            B((0.36, 0.05, 0.06), (0.0, -0.22, -0.15), VISOR, (0.0, 0.0, 0.0)),
-            B((0.16, 0.06, 0.06), (0.0, -0.215, -0.07), ACCENT),
-        ],
-    }
-
-
-# ----------------------------------------------------------------------------
-# 2. Ransel per kelas — origin = Socket_Back (permukaan punggung), isi ke +Y (belakang).
-# ----------------------------------------------------------------------------
-def backpacks():
-    return {
-        "BPK_Vanguard": [
-            B((0.42, 0.18, 0.46), (0.0, 0.09, 0.0), STRAP),
-            C((0.12, 0.12, 0.44), (0.0, 0.12, 0.29), CLOTH_DARK, (0.0, 90.0, 0.0)),
-            B((0.3, 0.06, 0.16), (0.0, 0.2, -0.1), CLOTH),
-        ],
-        "BPK_Marksman": [
-            B((0.38, 0.18, 0.44), (0.0, 0.09, 0.0), CLOTH_DARK),
-            B((0.2, 0.08, 0.14), (0.0, 0.2, 0.08), METAL),
-            C((0.02, 0.02, 0.5), (0.14, 0.14, 0.45), METAL, segments=4),
-            S((0.05, 0.05, 0.05), (0.14, 0.14, 0.7), VISOR, segments=6),
-        ],
-        "BPK_ShadowRecon": [
-            B((0.3, 0.12, 0.36), (0.0, 0.06, 0.02), CLOTH_DARK),
-            C((0.08, 0.08, 0.3), (0.0, 0.1, -0.2), STRAP, (0.0, 90.0, 0.0)),
-            B((0.06, 0.06, 0.12), (0.0, 0.13, 0.12), VISOR),
-        ],
-        "BPK_Bastion": [
-            B((0.36, 0.12, 0.4), (0.0, 0.06, 0.0), METAL),
-            B((0.56, 0.06, 0.7), (0.0, 0.16, -0.02), ARMOR),
-            B((0.1, 0.07, 0.5), (0.0, 0.2, -0.02), ACCENT),
-        ],
-        "BPK_Juggernaut": [
-            B((0.46, 0.22, 0.5), (0.0, 0.11, 0.0), METAL),
-            C((0.3, 0.3, 0.2), (0.0, 0.26, -0.05), GREY_DARK, (0.0, 90.0, 0.0), segments=10),
-            B((0.06, 0.1, 0.36), (-0.22, 0.04, -0.32), STRAP),
-            B((0.48, 0.04, 0.06), (0.0, 0.23, 0.24), ACCENT),
-        ],
-        "BPK_CombatEngineer": [
-            B((0.4, 0.18, 0.42), (0.0, 0.09, 0.0), STRAP),
-            B((0.32, 0.12, 0.16), (0.0, 0.22, -0.08), ACCENT),
-            B((0.04, 0.04, 0.34), (0.16, 0.2, 0.3), METAL, (0.0, -15.0, 0.0)),
-            B((0.12, 0.04, 0.06), (0.2, 0.2, 0.46), METAL, (0.0, -15.0, 0.0)),
-            C((0.1, 0.1, 0.1), (-0.14, 0.24, 0.12), METAL, (90.0, 0.0, 0.0)),
-        ],
-        "BPK_HazardSpecialist": [
-            B((0.38, 0.08, 0.4), (0.0, 0.04, 0.0), STRAP),
-            C((0.17, 0.17, 0.5), (0.1, 0.17, 0.0), METAL, segments=8),
-            C((0.17, 0.17, 0.5), (-0.1, 0.17, 0.0), METAL, segments=8),
-            C((0.12, 0.12, 0.06), (0.1, 0.17, 0.28), ACCENT),
-            C((0.12, 0.12, 0.06), (-0.1, 0.17, 0.28), ACCENT),
-            C((0.04, 0.04, 0.36), (0.24, 0.05, -0.18), CLOTH, (30.0, 0.0, 0.0), segments=4),
-        ],
-        "BPK_OrdnanceExpert": [
-            B((0.4, 0.1, 0.48), (0.0, 0.05, 0.0), STRAP),
-            C((0.1, 0.1, 0.5), (-0.13, 0.17, 0.05), CLOTH, segments=6),
-            C((0.1, 0.1, 0.5), (0.0, 0.17, 0.05), CLOTH, segments=6),
-            C((0.1, 0.1, 0.5), (0.13, 0.17, 0.05), CLOTH, segments=6),
-            K((0.1, 0.1, 0.12), (-0.13, 0.17, 0.36), ACCENT, segments=6),
-            K((0.1, 0.1, 0.12), (0.0, 0.17, 0.36), ACCENT, segments=6),
-            K((0.1, 0.1, 0.12), (0.13, 0.17, 0.36), ACCENT, segments=6),
-        ],
-        "BPK_MindController": [
-            B((0.34, 0.14, 0.42), (0.0, 0.07, 0.0), CLOTH_DARK),
-            C((0.3, 0.3, 0.06), (0.0, 0.18, 0.08), METAL, (90.0, 0.0, 0.0), segments=10),
-            C((0.18, 0.18, 0.07), (0.0, 0.2, 0.08), VISOR, (90.0, 0.0, 0.0), segments=10),
-            K((0.06, 0.06, 0.3), (0.12, 0.1, 0.36), ACCENT, (0.0, 15.0, 0.0), segments=4),
-            K((0.06, 0.06, 0.3), (-0.12, 0.1, 0.36), ACCENT, (0.0, -15.0, 0.0), segments=4),
-        ],
-        "BPK_ShockTrooper": [
-            B((0.4, 0.16, 0.42), (0.0, 0.08, 0.02), ARMOR),
-            C((0.14, 0.14, 0.34), (0.14, 0.2, -0.04), METAL),
-            C((0.14, 0.14, 0.34), (-0.14, 0.2, -0.04), METAL),
-            K((0.16, 0.16, 0.1), (0.14, 0.2, -0.26), GREY_DARK, (180.0, 0.0, 0.0)),
-            K((0.16, 0.16, 0.1), (-0.14, 0.2, -0.26), GREY_DARK, (180.0, 0.0, 0.0)),
-            B((0.06, 0.06, 0.12), (0.14, 0.2, -0.36), VISOR),
-            B((0.06, 0.06, 0.12), (-0.14, 0.2, -0.36), VISOR),
-            B((0.44, 0.04, 0.06), (0.0, 0.17, 0.2), ACCENT),
-        ],
-    }
-
-
-# ----------------------------------------------------------------------------
-# 3. Senjata — origin = pegangan, laras ke -Y. Popor CLOTH (warna kelas), logam METAL/GREY.
-# ----------------------------------------------------------------------------
-def weapons():
-    return {
-        "WPN_Carbine": [
-            B((0.08, 0.34, 0.12), (0.0, -0.1, 0.07), METAL),
-            C((0.035, 0.035, 0.26), (0.0, -0.4, 0.09), GREY_DARK, (90.0, 0.0, 0.0), segments=6),
-            B((0.065, 0.18, 0.09), (0.0, 0.15, 0.05), CLOTH),
-            B((0.06, 0.08, 0.15), (0.0, 0.0, -0.05), GREY_DARK),
-            B((0.055, 0.08, 0.16), (0.0, -0.15, -0.05), GREY_MID, (-10.0, 0.0, 0.0)),
-            B((0.045, 0.08, 0.05), (0.0, -0.1, 0.155), VISOR),
-            B((0.08, 0.14, 0.05), (0.0, -0.28, 0.03), ACCENT),
-        ],
-        "WPN_PDW": [
-            B((0.08, 0.28, 0.13), (0.0, -0.07, 0.07), METAL),
-            C((0.035, 0.035, 0.1), (0.0, -0.26, 0.09), GREY_DARK, (90.0, 0.0, 0.0), segments=6),
-            B((0.06, 0.08, 0.15), (0.0, 0.0, -0.05), GREY_DARK),
-            B((0.05, 0.07, 0.22), (0.0, -0.12, -0.07), GREY_MID),
-            B((0.03, 0.16, 0.03), (0.0, 0.14, 0.06), CLOTH),
-            B((0.05, 0.03, 0.08), (0.0, 0.22, 0.04), CLOTH),
-            B((0.04, 0.06, 0.04), (0.0, -0.08, 0.155), VISOR),
-        ],
-        "WPN_Pistol": [
-            B((0.05, 0.2, 0.07), (0.0, -0.08, 0.06), METAL),
-            B((0.055, 0.07, 0.15), (0.0, 0.0, -0.04), GREY_DARK, (-10.0, 0.0, 0.0)),
-            C((0.02, 0.02, 0.04), (0.0, -0.19, 0.07), GREY_DARK, (90.0, 0.0, 0.0), segments=6),
-            B((0.052, 0.04, 0.02), (0.0, -0.06, 0.1), ACCENT),
-        ],
-        "WPN_Shotgun": [
-            B((0.09, 0.3, 0.12), (0.0, -0.08, 0.07), METAL),
-            C((0.06, 0.06, 0.4), (0.0, -0.42, 0.1), GREY_DARK, (90.0, 0.0, 0.0), segments=8),
-            C((0.05, 0.05, 0.32), (0.0, -0.38, 0.03), GREY_MID, (90.0, 0.0, 0.0), segments=6),
-            B((0.08, 0.14, 0.07), (0.0, -0.34, 0.025), CLOTH),
-            B((0.07, 0.26, 0.1), (0.0, 0.18, 0.04), CLOTH),
-            B((0.06, 0.08, 0.15), (0.0, 0.0, -0.05), GREY_DARK),
-        ],
-        "WPN_SniperRifle": [
-            B((0.08, 0.42, 0.12), (0.0, -0.12, 0.07), METAL),
-            C((0.035, 0.035, 0.62), (0.0, -0.64, 0.09), GREY_DARK, (90.0, 0.0, 0.0), segments=6),
-            C((0.06, 0.06, 0.08), (0.0, -0.97, 0.09), GREY_DARK, (90.0, 0.0, 0.0), segments=6),
-            B((0.07, 0.3, 0.12), (0.0, 0.24, 0.04), CLOTH),
-            B((0.06, 0.08, 0.15), (0.0, 0.0, -0.05), GREY_DARK),
-            C((0.07, 0.07, 0.3), (0.0, -0.12, 0.19), GREY_DARK, (90.0, 0.0, 0.0), segments=8),
-            C((0.06, 0.06, 0.02), (0.0, -0.275, 0.19), VISOR, (90.0, 0.0, 0.0), segments=8),
-            B((0.02, 0.02, 0.18), (0.04, -0.55, 0.0), METAL, (0.0, -20.0, 0.0)),
-            B((0.02, 0.02, 0.18), (-0.04, -0.55, 0.0), METAL, (0.0, 20.0, 0.0)),
-        ],
-        "WPN_HeavyCannon": [
-            C((0.16, 0.16, 0.7), (0.0, -0.3, 0.1), METAL, (90.0, 0.0, 0.0), segments=8),
-            C((0.2, 0.2, 0.08), (0.0, -0.66, 0.1), GREY_DARK, (90.0, 0.0, 0.0), segments=8),
-            C((0.07, 0.07, 0.04), (0.0, -0.7, 0.1), VISOR, (90.0, 0.0, 0.0), segments=8),
-            C((0.22, 0.22, 0.12), (0.0, 0.0, -0.06), GREY_DARK, (0.0, 90.0, 0.0), segments=10),
-            B((0.06, 0.08, 0.14), (0.0, 0.0, -0.04), STRAP),
-            B((0.08, 0.3, 0.06), (0.0, -0.2, 0.2), CLOTH),
-            B((0.06, 0.06, 0.1), (0.0, -0.3, 0.25), ACCENT),
-            B((0.18, 0.14, 0.04), (0.0, 0.08, 0.12), ARMOR),
-        ],
-    }
-
-
-# ----------------------------------------------------------------------------
-# 4. Auto-Turret — kaki di origin, tinggi ±1.1 m, laras ke -Y.
-# ----------------------------------------------------------------------------
-def turret():
-    prims = [
-        C((0.9, 0.9, 0.14), (0.0, 0.0, 0.07), GREY_DARK, segments=8),
-        C((0.7, 0.7, 0.12), (0.0, 0.0, 0.2), METAL, segments=8),
-        C((0.22, 0.22, 0.4), (0.0, 0.0, 0.46), GREY_MID, segments=8),
-        B((0.6, 0.6, 0.38), (0.0, 0.02, 0.82), ARMOR),
-        B((0.62, 0.3, 0.06), (0.0, -0.12, 1.02), CLOTH),
-        B((0.3, 0.06, 0.1), (0.0, -0.32, 0.88), VISOR),
-        C((0.07, 0.07, 0.6), (0.11, -0.52, 0.76), GREY_DARK, (90.0, 0.0, 0.0), segments=6),
-        C((0.07, 0.07, 0.6), (-0.11, -0.52, 0.76), GREY_DARK, (90.0, 0.0, 0.0), segments=6),
-        C((0.1, 0.1, 0.08), (0.11, -0.82, 0.76), METAL, (90.0, 0.0, 0.0), segments=6),
-        C((0.1, 0.1, 0.08), (-0.11, -0.82, 0.76), METAL, (90.0, 0.0, 0.0), segments=6),
-        B((0.2, 0.22, 0.22), (0.38, 0.06, 0.8), METAL),
-        C((0.02, 0.02, 0.3), (-0.2, 0.2, 1.15), METAL, segments=4),
-        S((0.06, 0.06, 0.06), (-0.2, 0.2, 1.3), ACCENT, segments=6),
-    ]
-    for angle in (0.0, 120.0, 240.0):
-        rad = math.radians(angle)
-        prims.append(B((0.12, 0.46, 0.08), (math.sin(rad) * 0.42, math.cos(rad) * 0.42, 0.05), STRAP, (0.0, 0.0, -angle)))
-    return {"DEP_AutoTurret": prims}
-
-
-# ----------------------------------------------------------------------------
-# 5. Mutasi alien — origin = socket Crabman (lihat docstring).
-# ----------------------------------------------------------------------------
-def mutations():
-    leap = []
-    for side in (1.0, -1.0):
-        x = 0.3 * side
-        leap += [
-            B((0.12, 0.14, 0.5), (x, 0.34, 0.14), SKIN, (-50.0, 0.0, 0.0)),       # paha naik ke belakang
-            B((0.15, 0.17, 0.18), (x, 0.52, 0.32), ARMOR, (-50.0, 0.0, 0.0)),     # sendi lutut
-            B((0.1, 0.1, 0.66), (x, 0.56, -0.1), SKIN, (18.0, 0.0, 0.0)),         # betis turun ke lantai
-            B((0.16, 0.24, 0.06), (x, 0.48, -0.52), GREY_DARK),                   # telapak (lantai z -0.56)
-        ]
-    plating = []
-    for side in (1.0, -1.0):
-        x = 0.5 * side
-        plating += [
-            B((0.08, 0.7, 0.36), (x, 0.0, 0.32), ARMOR, (0.0, 12.0 * side, 0.0)),
-            B((0.09, 0.5, 0.06), (x * 1.02, 0.0, 0.5), METAL, (0.0, 12.0 * side, 0.0)),
-            S((0.06, 0.06, 0.06), (x * 1.08, -0.22, 0.3), METAL, segments=6),
-            S((0.06, 0.06, 0.06), (x * 1.08, 0.22, 0.3), METAL, segments=6),
-        ]
-    plating += [B((0.7, 0.08, 0.3), (0.0, -0.36, 0.3), ARMOR, (-15.0, 0.0, 0.0))]
-    return {
-        "MUT_HeadCarapace": [
-            B((0.44, 0.42, 0.1), (0.0, 0.0, -0.01), ARMOR),
-            B((0.4, 0.1, 0.22), (0.0, -0.2, -0.1), ARMOR, (-20.0, 0.0, 0.0)),
-            K((0.08, 0.08, 0.22), (0.12, 0.08, 0.12), ACCENT, (-25.0, 15.0, 0.0), segments=4),
-            K((0.08, 0.08, 0.22), (-0.12, 0.08, 0.12), ACCENT, (-25.0, -15.0, 0.0), segments=4),
-            K((0.1, 0.1, 0.28), (0.0, 0.12, 0.14), ACCENT, (-35.0, 0.0, 0.0), segments=4),
-        ],
-        "MUT_AcidSpitter": [
-            S((0.34, 0.34, 0.3), (0.0, 0.04, 0.12), CLOTH, segments=8),
-            S((0.18, 0.18, 0.16), (0.1, 0.0, 0.26), ACCENT, segments=6),
-            C((0.1, 0.1, 0.5), (-0.12, -0.24, 0.2), SKIN, (-70.0, 0.0, 0.0), segments=6),
-            K((0.16, 0.16, 0.12), (-0.12, -0.5, 0.29), CLOTH, (-70.0, 0.0, 0.0), segments=6),
-            S((0.08, 0.08, 0.08), (-0.12, -0.56, 0.31), VISOR, segments=6),
-        ],
-        "MUT_LeapLegs": leap,
-        "MUT_BlastPlating": plating,
-        "MUT_FireGland": [
-            S((0.24, 0.24, 0.2), (0.0, 0.08, 0.1), VISOR, segments=8),
-            S((0.16, 0.16, 0.14), (0.08, 0.16, 0.2), ACCENT, segments=6),
-            C((0.06, 0.06, 0.16), (0.0, -0.06, 0.16), GREY_DARK, (-60.0, 0.0, 0.0), segments=6),
-            B((0.2, 0.04, 0.04), (0.0, 0.08, 0.2), ARMOR),
-        ],
-    }
-
-
-# ----------------------------------------------------------------------------
-# 6. Ratu Induk (boss 2x2) — satu FBX per organ, origin = BossLimbStats.localPosition.
-#    Unity → Blender: x_b = -x_u, y_b = -z_u, z_b = y_u. Lantai di z_b = -1 - y_u(organ).
-# ----------------------------------------------------------------------------
-def boss():
-    core_floor = -0.9  # organ inti di y_u = -0.1
-    core = [
-        B((2.6, 2.6, 0.9), (0.0, 0.1, -0.2), SKIN),                         # perut
-        B((2.9, 2.7, 0.6), (0.0, 0.1, 0.35), ARMOR, (-4.0, 0.0, 0.0)),      # karapas bawah
-        B((2.3, 2.2, 0.5), (0.0, 0.25, 0.75), ARMOR, (-6.0, 0.0, 0.0)),     # karapas atas
-        B((1.4, 1.4, 0.3), (0.0, 0.4, 1.05), ARMOR, (-8.0, 0.0, 0.0)),
-        B((2.95, 0.1, 0.08), (0.0, -0.7, 0.62), VISOR),                     # celah bercahaya
-        B((2.4, 0.1, 0.08), (0.0, 0.4, 1.0), VISOR),
-        B((1.6, 0.5, 0.6), (0.0, -1.35, 0.1), SKIN),                        # leher/rahang depan
-        B((1.2, 0.3, 0.2), (0.0, -1.55, -0.12), GREY_DARK),                 # mulut
-    ]
-    for i, x in enumerate((-0.8, 0.0, 0.8)):                                # duri punggung
-        core.append(K((0.3, 0.3, 0.7 if i == 1 else 0.5), (x, 0.7, 1.3), ACCENT, (25.0, 0.0, 0.0), segments=5))
-    for side in (1.0, -1.0):                                                # 3 pasang kaki pendek ke lantai
-        for y in (-0.4, 0.4, 1.1):
-            core.append(B((0.26, 0.3, 0.9), (1.45 * side, y, core_floor + 0.45), SKIN, (0.0, -22.0 * side, 0.0)))
-            core.append(B((0.34, 0.38, 0.12), (1.6 * side, y, core_floor + 0.06), GREY_DARK))
-    crown = [
-        S((0.9, 0.9, 0.5), (0.0, 0.0, -0.08), SKIN, segments=10),           # otak/kubah
-        C((1.0, 1.0, 0.14), (0.0, 0.0, -0.26), ARMOR, segments=10),          # cincin dasar
-    ]
-    for i in range(6):
-        angle = math.radians(i * 60.0 + 30.0)
-        height = 0.55 if i in (2, 3) else 0.4                                # kristal depan lebih tinggi
-        crown.append(K((0.16, 0.16, height), (math.sin(angle) * 0.42, -math.cos(angle) * 0.42, 0.05 + height * 0.35),
-                       VISOR, (20.0 * math.cos(angle), 20.0 * math.sin(angle), 0.0), segments=4))  # condong keluar
-    cannon = [
-        C((0.5, 0.5, 0.5), (0.0, 0.35, 0.0), ARMOR, (90.0, 0.0, 0.0), segments=8),   # pangkal
-        C((0.42, 0.42, 0.9), (0.0, -0.25, 0.0), CLOTH, (90.0, 0.0, 0.0), segments=8),  # tabung asam
-        C((0.5, 0.5, 0.08), (0.0, -0.05, 0.0), ARMOR, (90.0, 0.0, 0.0), segments=8),  # rusuk
-        C((0.5, 0.5, 0.08), (0.0, -0.35, 0.0), ARMOR, (90.0, 0.0, 0.0), segments=8),
-        K((0.56, 0.56, 0.2), (0.0, -0.76, 0.0), ARMOR, (-90.0, 0.0, 0.0), segments=8),  # moncong melebar
-        C((0.26, 0.26, 0.06), (0.0, -0.84, 0.0), VISOR, (90.0, 0.0, 0.0), segments=8),
-        S((0.22, 0.22, 0.22), (0.0, 0.0, 0.25), ACCENT, segments=6),                    # kantung asam di atas
-    ]
-    # Cakar kiri boss: x_u = -1.85 → x_b = +1.85, y_u = -0.35 → lantai z_b = -0.65. Sisi luar = +X.
-    claw = [
-        B((0.45, 0.45, 0.5), (-0.15, 0.1, 0.25), ARMOR, (0.0, 20.0, 0.0)),            # bahu
-        B((0.26, 0.28, 0.7), (0.05, 0.0, -0.05), SKIN, (0.0, -15.0, 0.0)),            # lengan
-        B((0.4, 0.5, 0.3), (0.12, -0.18, -0.42), ARMOR),                              # tapak
-        K((0.12, 0.12, 0.42), (0.2, -0.5, -0.45), ACCENT, (-85.0, 0.0, 0.0), segments=4),   # kuku depan
-        K((0.12, 0.12, 0.36), (0.0, -0.46, -0.5), ACCENT, (-85.0, 0.0, 0.0), segments=4),
-        K((0.12, 0.12, 0.5), (-0.05, -0.1, 0.62), ACCENT, (-20.0, -20.0, 0.0), segments=4),  # duri bahu
-    ]
-    sac = [
-        S((0.9, 0.9, 0.85), (0.0, 0.0, -0.1), SKIN, segments=8),
-        S((0.24, 0.24, 0.24), (0.3, -0.25, 0.1), VISOR, segments=6),
-        S((0.22, 0.22, 0.22), (-0.28, -0.22, -0.05), VISOR, segments=6),
-        S((0.2, 0.2, 0.2), (0.05, -0.38, -0.28), VISOR, segments=6),
-        S((0.2, 0.2, 0.2), (0.3, 0.2, 0.25), VISOR, segments=6),
-        B((0.06, 0.06, 0.8), (0.0, -0.44, -0.05), CLOTH, (0.0, 30.0, 0.0)),           # urat hijau
-        B((0.06, 0.06, 0.7), (0.4, -0.1, 0.0), CLOTH, (0.0, -25.0, 0.0)),
-        C((0.5, 0.5, 0.12), (0.0, 0.0, -0.59), GREY_DARK, segments=8),                # tangkai ke lantai
-    ]
-    return {"BOSS_Core": (core, False), "BOSS_Crown": (crown, False), "BOSS_Cannon": (cannon, False),
-            "BOSS_ClawL": (claw, False), "BOSS_ClawR": (claw, True), "BOSS_Sac": (sac, False)}
-
-
-# ----------------------------------------------------------------------------
-# Ekspor
-# ----------------------------------------------------------------------------
-def select_hierarchy(root):
-    bpy.ops.object.select_all(action='DESELECT')
-    root.select_set(True)
-    for child in root.children_recursive:
-        child.select_set(True)
-    bpy.context.view_layer.objects.active = root
-
-
 def triangle_count(root):
-    depsgraph = bpy.context.evaluated_depsgraph_get()
-    total = 0
-    for obj in [root] + list(root.children_recursive):
-        if obj.type != 'MESH':
-            continue
-        evaluated = obj.evaluated_get(depsgraph)
-        mesh = evaluated.to_mesh()
-        total += sum(len(p.vertices) - 2 for p in mesh.polygons)
-        evaluated.to_mesh_clear()
-    return total
+    return sum(sum(len(p.vertices) - 2 for p in o.data.polygons)
+               for o in [root] + list(root.children_recursive) if o.type == 'MESH')
 
 
 def export_fbx(root, folder):
     os.makedirs(folder, exist_ok=True)
     path = os.path.join(folder, root.name + ".fbx")
-    select_hierarchy(root)
+    bpy.ops.object.select_all(action='DESELECT')
+    root.select_set(True)
+    for child in root.children_recursive:
+        child.select_set(True)
+    bpy.context.view_layer.objects.active = root
     bpy.ops.export_scene.fbx(
-        filepath=path,
-        use_selection=True,
-        object_types={'EMPTY', 'MESH'},
-        apply_unit_scale=True,
-        apply_scale_options='FBX_SCALE_UNITS',
-        axis_forward='-Z',
-        axis_up='Y',
-        bake_space_transform=True,
-        use_mesh_modifiers=True,
-        mesh_smooth_type='FACE',
-        add_leaf_bones=False,
-        bake_anim=False,
-        path_mode='AUTO',
-    )
+        filepath=path, use_selection=True, object_types={'EMPTY', 'MESH'},
+        apply_unit_scale=True, apply_scale_options='FBX_SCALE_UNITS',
+        axis_forward='-Z', axis_up='Y', bake_space_transform=True,
+        use_mesh_modifiers=True, mesh_smooth_type='OFF',  # 'OFF' = ekspor normal halus/tajam apa adanya
+        add_leaf_bones=False, bake_anim=False, path_mode='AUTO')
     return path
 
 
-def main():
-    fbx_dir, blend_path = parse_args()
-    reset_scene()
-    material = palette_material()
-
-    roots = []
-    for group in (helmets(), backpacks(), weapons(), turret(), mutations()):
+def build_all(material):
+    """Semua root: model dasar dulu, lalu aksesori produksi → list (root, subfolder)."""
+    roots = [(build_soldier(material), ""), (build_crabman(material), "")]
+    for group in (weapons(), helmets(), backpacks(), turret(), mutations()):
         for name, prims in group.items():
-            roots.append(asset(name, prims, material, bevel=0.01))
+            roots.append((asset(name, prims, material), "" if name == "WPN_AssaultRifle" else "Production"))
     for name, (prims, mirror) in boss().items():
-        roots.append(asset(name, prims, material, bevel=0.03, mirror_x=mirror))
+        roots.append((asset(name, prims, material, mirror_x=mirror), "Production"))
+    return roots
 
+
+def main():
+    model_dir, blend_path = parse_args()
+    reset_scene()
+    roots = build_all(palette_material())
     bpy.context.view_layer.update()
+
     report = []
-    for root in roots:
-        export_fbx(root, fbx_dir)
+    for root, sub in roots:
+        export_fbx(root, os.path.join(model_dir, sub) if sub else model_dir)
         report.append(f"{root.name}={triangle_count(root)}")
 
-    # Tata letak grid di file .blend sumber (setelah ekspor supaya origin FBX tetap 0).
-    for i, root in enumerate(roots):
-        root.location = ((i % 8) * 1.2, (i // 8) * 1.6, 0.0)
+    for i, (root, _) in enumerate(roots):
+        root.location = ((i % 8) * 1.4, (i // 8) * 1.8, 0.0)
     if blend_path:
         os.makedirs(os.path.dirname(blend_path), exist_ok=True)
         bpy.ops.wm.save_as_mainfile(filepath=blend_path)
 
-    print(f"[TBT] {len(roots)} FBX -> {fbx_dir} | tris: " + ", ".join(report))
+    print(f"[TBT] {len(roots)} FBX -> {model_dir} | tris: " + ", ".join(report))
 
 
 if __name__ == "__main__":
