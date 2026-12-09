@@ -708,3 +708,10 @@ Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit
 - `Screen.sleepTimeout = NeverSleep`: layar tidak padam saat pemain berpikir di giliran (OS tetap mematikan saat app di background).
 - Perbaikan: `DestructibleCover.RestoreState` bisa dipanggil sebelum `Awake` saat lanjut dari auto-save → NullReferenceException. Sekarang inisialisasi malas (`EnsureInitialized`).
 - Uji Editor (Esc): notifikasi hasil misi dan panel SQUAD tertutup, toast keluar muncul lalu Back kedua mencatat `[Back] Keluar aplikasi.`; battle lanjutan dari auto-save tanpa error, autopilot menang.
+
+## Tahap 19d — Build APK pertama (Unity 6000.6.12f1)
+
+- Proyek dibuka dengan **Unity 6000.6.12f1** (terpasang di `F:\TURN BASED TACTIC\UnityEditors`, modul Android + OpenJDK + SDK/NDK).
+- `Builds/Android/TBT_dev.apk` = **37,3 MB** (Development, overlay FPS aktif, 3,6 menit build pertama). `Builds/Android/TBT_release.apk` = **28,2 MB** (2,1 menit). Keduanya 0 error.
+- Catatan: angka "Complete build size" di log Unity (572 MB) adalah data sebelum dikemas (termasuk simbol native IL2CPP), bukan ukuran APK. `Logs/BuildReport.txt` sekarang menulis ukuran file APK yang sebenarnya.
+- Pasang ke HP: salin APK ke HP lalu buka (izinkan "Install unknown apps"), atau `adb install -r Builds/Android/TBT_dev.apk`. Release masih ditandatangani debug keystore Unity: ganti keystore sendiri sebelum Play Store.

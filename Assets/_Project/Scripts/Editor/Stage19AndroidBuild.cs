@@ -117,10 +117,13 @@ namespace TurnBasedTactics.EditorTools
         private static void WriteReport(BuildReport report, string path)
         {
             BuildSummary summary = report.summary;
+            // summary.totalSize = total data SEBELUM dikemas (termasuk simbol native IL2CPP yang tidak masuk APK),
+            // jadi bisa ratusan MB. Ukuran yang dipasang di HP = ukuran file APK di disk.
+            float apkMb = File.Exists(path) ? new FileInfo(path).Length / (1024f * 1024f) : 0f;
             StringBuilder text = new StringBuilder(1024);
             text.AppendLine($"Hasil: {summary.result}");
             text.AppendLine($"File: {path}");
-            text.AppendLine($"Ukuran: {summary.totalSize / (1024f * 1024f):F1} MB");
+            text.AppendLine($"Ukuran APK: {apkMb:F1} MB (data build sebelum dikemas: {summary.totalSize / (1024f * 1024f):F1} MB)");
             text.AppendLine($"Waktu: {summary.totalTime.TotalMinutes:F1} menit");
             text.AppendLine($"Error: {summary.totalErrors}, Warning: {summary.totalWarnings}");
             text.AppendLine();
@@ -133,7 +136,7 @@ namespace TurnBasedTactics.EditorTools
             Directory.CreateDirectory(Path.GetDirectoryName(ReportPath));
             File.WriteAllText(ReportPath, text.ToString());
 
-            string line = $"[Build] SELESAI: {summary.result}, {summary.totalSize / (1024f * 1024f):F1} MB, {summary.totalTime.TotalMinutes:F1} menit, error {summary.totalErrors}. Detail: {ReportPath}";
+            string line = $"[Build] SELESAI: {summary.result}, APK {apkMb:F1} MB, {summary.totalTime.TotalMinutes:F1} menit, error {summary.totalErrors}. Detail: {ReportPath}";
             if (summary.result == BuildResult.Succeeded)
             {
                 Debug.Log(line);
