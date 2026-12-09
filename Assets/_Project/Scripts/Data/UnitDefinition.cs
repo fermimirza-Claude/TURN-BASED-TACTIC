@@ -55,6 +55,10 @@ namespace TurnBasedTactics.Data
         [Tooltip("true = unit tidak bisa berpindah tile (boss berakar): AI tidak bergerak, tidak bisa didorong/di-Mind Control.")]
         [SerializeField] private bool immobile;
 
+        [Header("Visual (Tahap 17)")]
+        [Tooltip("Profil tampilan: model FBX, socket, helm/ransel, palet, efek limb hancur. Kosong = primitive polos.")]
+        [SerializeField] private TurnBasedTactics.Visuals.UnitVisualProfile visualProfile;
+
         [Header("Gerak (visual)")]
         [Tooltip("Kecepatan jalan di dunia (unit/detik).")]
         [SerializeField, Min(0.1f)] private float moveSpeed = 5f;
@@ -72,6 +76,7 @@ namespace TurnBasedTactics.Data
         public UnitClassDefinition UnitClass => unitClass;
         public int Level => level;
         public bool IsDeployable => isDeployable;
+        public TurnBasedTactics.Visuals.UnitVisualProfile VisualProfile => visualProfile;
         public float TargetPriority => targetPriority;
         public int FootprintSize => Mathf.Max(1, footprintSize);
         public bool Immobile => immobile;

@@ -30,5 +30,7 @@ namespace TurnBasedTactics.Boss
         public Vector3 localScale;
         public BossLimbShape shape;
         public Color color;
+        [Tooltip("Tahap 17: model organ dari Blender (opsional). Diisi = primitive tetap jadi hitbox tapi tidak digambar.")]
+        public GameObject visualPrefab;
     }
 }

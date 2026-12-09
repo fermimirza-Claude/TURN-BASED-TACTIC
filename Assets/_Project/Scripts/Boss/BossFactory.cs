@@ -52,6 +52,22 @@ namespace TurnBasedTactics.Boss
                 part.transform.localScale = stats[i].localScale;
                 part.GetComponent<MeshRenderer>().sharedMaterial = UnitFactory.GetMaterial(stats[i].color);
                 views[i] = part.AddComponent<BossLimb>();
+
+                // Model organ (Tahap 17): ditempel sebagai anak root (bukan anak hitbox, agar skala hitbox tidak ikut),
+                // collider-nya dibuang. Hitbox primitive tetap menerima peluru tapi tidak digambar.
+                if (stats[i].visualPrefab != null)
+                {
+                    GameObject organModel = Object.Instantiate(stats[i].visualPrefab, root.transform);
+                    organModel.transform.localPosition = stats[i].localPosition;
+                    Collider[] modelColliders = organModel.GetComponentsInChildren<Collider>(true);
+                    for (int c = 0; c < modelColliders.Length; c++)
+                    {
+                        Object.Destroy(modelColliders[c]);
+                    }
+
+                    part.GetComponent<MeshRenderer>().enabled = false;
+                    views[i].SetModel(organModel);
+                }
             }
 
             BossAnatomy anatomy = root.AddComponent<BossAnatomy>();

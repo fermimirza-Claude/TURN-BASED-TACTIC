@@ -75,6 +75,12 @@ namespace TurnBasedTactics.Abilities
                 CreateVisual(root.transform, PrimitiveType.Capsule, Vector3.zero, new Vector3(0.8f, 1f, 0.8f), teamMaterial, true);
             }
 
+            // Tahap 17: model/aksesori/palet. Tanpa profil unit tetap primitive (perilaku lama).
+            if (definition.VisualProfile != null)
+            {
+                root.AddComponent<TurnBasedTactics.Visuals.UnitVisualController>().Configure(definition.VisualProfile);
+            }
+
             root.SetActive(true);
             return unit;
         }

@@ -54,6 +54,9 @@ namespace TurnBasedTactics.Abilities
         /// <summary>Parameter: true saat skill sedang dieksekusi (HUD dikunci).</summary>
         public static event Action<bool> OnAnyAbilityExecuting;
 
+        /// <summary>Pasif baru ditambahkan saat runtime (mutasi/perk). Dipakai UnitVisualController untuk bagian tubuh mutasi.</summary>
+        public event Action<PassiveAbilityDefinition> OnPassiveAdded;
+
         private readonly List<ActiveAbilitySlot> actives = new List<ActiveAbilitySlot>(4);
         private readonly List<PassiveAbilityDefinition> passives = new List<PassiveAbilityDefinition>(2);
         private readonly List<StatusEffectInstance> statuses = new List<StatusEffectInstance>(4);
@@ -201,6 +204,7 @@ namespace TurnBasedTactics.Abilities
             }
 
             passives.Add(passive);
+            OnPassiveAdded?.Invoke(passive);
             ActiveAbilityDefinition[] granted = passive.GrantedAbilities;
             for (int g = 0; g < granted.Length; g++)
             {

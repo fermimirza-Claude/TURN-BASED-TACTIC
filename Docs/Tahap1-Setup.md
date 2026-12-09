@@ -572,3 +572,30 @@ Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit
 ## Trade-off Android
 - Organ boss = primitive collider terpisah (7 collider) ketimbang mesh collider: raycast murah, tidak ada alokasi per frame. HUD boss & tooltip murni event-driven (update teks hanya saat organ berubah).
 - Tooltip tekan-lama dipilih karena hover tidak ada di layar sentuh; ambang 24 px mencegah konflik dengan drag kamera.
+
+---
+
+# Tahap 17a — Pipeline Visual (tanpa bergantung render pipeline)
+
+## Setup
+- Menu **Setup Tahap 17 (Visual)** (otomatis sekali, marker `Scenes/.stage17_done`):
+  - `Art/Palette/PAL_Units.png`: atlas 256x256 (16 baris kelas × 16 kolom slot warna), Point filter, tanpa mipmap. SO `ScriptableObjects/Visuals/PAL_Units`.
+  - `Art/Placeholder/`: material palet per kolom (`M_Pal_*`) + prefab placeholder primitive: 4 helm (`HLM_Dome/Visor/Crest/Cap`), 3 ransel (`BPK_Box/Tanks/Radio`), `WPN_Rifle`, 3 mutasi (`MUT_HeadCarapace/AcidSpitter/LeapLegs`).
+  - `Art/VFX/VFX_LimbBreak.prefab`: pecahan kubus (ParticleSystem mesh, burst 18).
+  - `VP_Humanoid` (prajurit) dan `VP_Alien` (Crabman + bagian mutasi) dipasang ke field **Visual Profile** di semua UnitDefinition (kecuali turret/decoy/boss).
+- Panduan model: **Docs/BlenderToUnity_Guide.md** (skala, sumbu, nama `Limb_*`/`Socket_*`, Mixamo, UV palet, budget tris).
+
+## Arsitektur
+- `UnitVisualController` (ditambahkan `UnitFactory` bila definisi punya profil): pasang model FBX atau pakai primitive, cari/buat socket Head/Back/Weapon/Legs, tempel helm+ransel (dipilih deterministik dari nama unit, jadi prajurit yang sama selalu berpenampilan sama), senjata, dan bagian mutasi (juga yang ditambahkan runtime lewat event baru `UnitAbilities.OnPassiveAdded`).
+- Limb hancur → `UnitLimbs.OnAnyLimbDisabled` → efek `VfxPool` (pool ParticleSystem, tanpa Instantiate saat bertempur) + mesh limb disembunyikan (mode model; helm ikut hilang bila kepala hancur, senjata bila tangan kanan).
+- Palet: `PaletteMaterialCache` menggeser UV ke baris kelas. Default **material varian per baris** (dibagi semua unit kelas itu, kompatibel SRP Batcher). Opsi `usePropertyBlock` untuk MaterialPropertyBlock.
+- Boss: `BossLimbStats.visualPrefab` per organ (opsional). Hitbox tetap primitive tak terlihat, model disembunyikan saat organ hancur.
+
+## Hasil uji (Unity Editor)
+- Setup: "palet 10 kelas, 4 helm, 3 ransel, 3 mutasi, profil dipasang ke 11 UnitDefinition".
+- Battle_Test: Marksman tampil dengan topi (HLM_Cap, warna kelas dari atlas), ransel radio, dan senapan. Cheat limb (1/3/4/5) → efek pecahan oranye muncul dari pool (3 instance prewarm dipakai ulang). 0 error.
+
+## Trade-off Android
+- **Material varian vs MaterialPropertyBlock**: di URP, MPB mengeluarkan renderer dari SRP Batcher (setiap unit jadi draw call mahal). 10 material varian per material dasar justru tetap di-batch. Di Built-in keduanya mirip. Karena itu default = varian.
+- **Atlas 256x256 tanpa kompresi** (256 KB): kompresi ASTC/ETC merusak warna di tepi sel. Satu atlas untuk semua unit berarti tidak ada pergantian tekstur antar draw call.
+- **Limb sebagai mesh terpisah** (5 SkinnedMeshRenderer per unit) menambah draw call dibanding 1 mesh. Tapi menyembunyikan limb cukup dengan `renderer.enabled`, tanpa blendshape atau shader dissolve. Untuk 20 unit hasilnya ±100 draw call yang di-batch oleh SRP Batcher.

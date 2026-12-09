@@ -17,6 +17,7 @@ namespace TurnBasedTactics.Boss
         private BossAnatomy anatomy;
         private int index;
         private Renderer cachedRenderer;
+        private GameObject model;
         private MaterialPropertyBlock block;
 
         public int Index => index;
@@ -43,8 +44,23 @@ namespace TurnBasedTactics.Boss
         }
 
         /// <summary>Organ hancur: warna gelap + mengecil (siluet berubah jelas di layar kecil).</summary>
+        /// <summary>Model organ dari Blender (Tahap 17). Saat organ hancur model disembunyikan dan hitbox gelap jadi "tunggul".</summary>
+        public void SetModel(GameObject organModel)
+        {
+            model = organModel;
+        }
+
         public void SetDestroyedVisual()
         {
+            if (model != null)
+            {
+                model.SetActive(false);
+                if (cachedRenderer != null)
+                {
+                    cachedRenderer.enabled = true;
+                }
+            }
+
             if (cachedRenderer != null)
             {
                 block ??= new MaterialPropertyBlock();
