@@ -97,9 +97,33 @@ namespace TurnBasedTactics.Abilities
             unit.InitializeRuntime(definition, enemy);
             Material team = GetMaterial(enemy ? EnemyTeamColor : PlayerTeamColor);
             Material metal = GetMaterial(new Color(0.55f, 0.58f, 0.6f));
-            CreateVisual(root.transform, PrimitiveType.Cylinder, new Vector3(0f, -0.65f, 0f), new Vector3(0.9f, 0.35f, 0.9f), metal, true);
-            CreateVisual(root.transform, PrimitiveType.Cube, new Vector3(0f, -0.05f, 0f), new Vector3(0.55f, 0.45f, 0.55f), team, true);
-            CreateVisual(root.transform, PrimitiveType.Cube, new Vector3(0f, 0f, 0.45f), new Vector3(0.12f, 0.12f, 0.6f), metal, false);
+            GameObject baseHitbox = CreateVisual(root.transform, PrimitiveType.Cylinder, new Vector3(0f, -0.65f, 0f), new Vector3(0.9f, 0.35f, 0.9f), metal, true);
+            GameObject headHitbox = CreateVisual(root.transform, PrimitiveType.Cube, new Vector3(0f, -0.05f, 0f), new Vector3(0.55f, 0.45f, 0.55f), team, true);
+            GameObject barrel = CreateVisual(root.transform, PrimitiveType.Cube, new Vector3(0f, 0f, 0.45f), new Vector3(0.12f, 0.12f, 0.6f), metal, false);
+
+            // Tahap 17d: model Blender (DEP_AutoTurret) bila profil visual turret diisi. Primitive tetap jadi hitbox
+            // (collider), hanya renderer-nya dimatikan; laras primitive (tanpa collider) dibuang.
+            TurnBasedTactics.Visuals.UnitVisualProfile profile = definition.VisualProfile;
+            if (profile != null && profile.ModelPrefab != null)
+            {
+                GameObject model = Object.Instantiate(profile.ModelPrefab, root.transform);
+                model.name = "Model";
+                model.transform.localPosition = new Vector3(0f, -1f, 0f); // kaki model di origin, pivot unit 1 m di atas lantai
+                model.transform.localRotation = Quaternion.identity;
+                int row = profile.Palette != null ? profile.Palette.GetRow(definition.UnitClass, enemy) : 0;
+                Renderer[] renderers = model.GetComponentsInChildren<Renderer>(true);
+                for (int i = 0; i < renderers.Length; i++)
+                {
+                    renderers[i].gameObject.layer = UnitLayer;
+                    TurnBasedTactics.Visuals.PaletteMaterialCache.Apply(renderers[i], profile.Palette, row);
+                }
+
+                baseHitbox.GetComponent<MeshRenderer>().enabled = false;
+                headHitbox.GetComponent<MeshRenderer>().enabled = false;
+                Object.Destroy(barrel);
+                ContactShadow.AttachTo(root.transform, 1.2f);
+            }
+
             root.SetActive(true);
             return unit;
         }

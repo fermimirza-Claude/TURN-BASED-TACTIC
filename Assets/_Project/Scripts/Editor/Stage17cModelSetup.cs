@@ -79,7 +79,7 @@ namespace TurnBasedTactics.EditorTools
         }
 
         /// <summary>Satu material untuk semua model: atlas tanpa tiling (UV Blender sudah menunjuk sel baris 0).</summary>
-        private static Material CreatePaletteMaterial(Texture2D atlas)
+        internal static Material CreatePaletteMaterial(Texture2D atlas)
         {
             Material material = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath);
             if (material == null)
@@ -99,7 +99,7 @@ namespace TurnBasedTactics.EditorTools
             return material;
         }
 
-        private static void ConfigureImporter(string path, Material material)
+        internal static void ConfigureImporter(string path, Material material)
         {
             ModelImporter importer = AssetImporter.GetAtPath(path) as ModelImporter;
             if (importer == null)

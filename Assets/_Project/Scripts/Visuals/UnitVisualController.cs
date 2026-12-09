@@ -204,8 +204,18 @@ namespace TurnBasedTactics.Visuals
             // Pilihan deterministik dari nama unit: prajurit yang sama selalu memakai helm/ransel yang sama
             // di setiap misi tanpa perlu menyimpan pilihan di save.
             uint seed = StableHash(unit.name);
-            helmet = Attach(Pick(profile.Helmets, seed), VisualSocket.Head, Vector3.zero, Vector3.zero);
-            backpack = Attach(Pick(profile.Backpacks, seed / 7u), VisualSocket.Back, Vector3.zero, Vector3.zero);
+            // Tahap 17d: kelas dengan kit khas memakai helm/ransel kelasnya; slot kosong jatuh ke pilihan acak.
+            GameObject helmetPrefab = Pick(profile.Helmets, seed);
+            GameObject backpackPrefab = Pick(profile.Backpacks, seed / 7u);
+            UnitClassDefinition unitClass = unit.Definition != null ? unit.Definition.UnitClass : null;
+            if (profile.TryGetClassKit(unitClass, out ClassVisualKit kit))
+            {
+                if (kit.helmet != null) helmetPrefab = kit.helmet;
+                if (kit.backpack != null) backpackPrefab = kit.backpack;
+            }
+
+            helmet = Attach(helmetPrefab, VisualSocket.Head, Vector3.zero, Vector3.zero);
+            backpack = Attach(backpackPrefab, VisualSocket.Back, Vector3.zero, Vector3.zero);
 
             WeaponDefinition weaponDefinition = unit.Definition != null ? unit.Definition.PrimaryWeapon : null;
             if (weaponDefinition != null && !unit.Definition.IsDeployable)

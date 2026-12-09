@@ -14,6 +14,18 @@ namespace TurnBasedTactics.Visuals
         public GameObject prefab;
     }
 
+    /// <summary>
+    /// Tahap 17d: helm + ransel khas satu kelas, supaya 10 kelas terbaca dari siluet (bukan cuma warna palet).
+    /// Slot kosong (null) = pakai pilihan acak dari daftar umum helmets/backpacks.
+    /// </summary>
+    [Serializable]
+    public struct ClassVisualKit
+    {
+        public UnitClassDefinition unitClass;
+        public GameObject helmet;
+        public GameObject backpack;
+    }
+
     /// <summary>Bagian tubuh tambahan dari mutasi alien (Tahap 12) yang muncul bila unit memiliki pasif mutasi itu.</summary>
     [Serializable]
     public struct MutationVisual
@@ -58,6 +70,8 @@ namespace TurnBasedTactics.Visuals
         [Tooltip("Model senjata bila WeaponDefinition unit tidak ada di daftar.")]
         [SerializeField] private GameObject defaultWeapon;
         [SerializeField] private MutationVisual[] mutations = new MutationVisual[0];
+        [Tooltip("Tahap 17d: helm/ransel khas per kelas (didahulukan dari pilihan acak di atas).")]
+        [SerializeField] private ClassVisualKit[] classKits = new ClassVisualKit[0];
 
         [Header("Efek")]
         [Tooltip("Prefab ParticleSystem saat bagian tubuh hancur (di-pool).")]
@@ -86,6 +100,36 @@ namespace TurnBasedTactics.Visuals
         public GameObject[] Backpacks => backpacks;
         public MutationVisual[] Mutations => mutations;
         public GameObject LimbBreakVfx => limbBreakVfx;
+
+        /// <summary>Kit kelas (helm/ransel khas). false bila kelas tidak terdaftar.</summary>
+        public bool TryGetClassKit(UnitClassDefinition unitClass, out ClassVisualKit kit)
+        {
+            if (unitClass != null && classKits != null)
+            {
+                for (int i = 0; i < classKits.Length; i++)
+                {
+                    if (classKits[i].unitClass == unitClass)
+                    {
+                        kit = classKits[i];
+                        return true;
+                    }
+                }
+            }
+
+            kit = default;
+            return false;
+        }
+
+        /// <summary>Dipakai Editor setup (Tahap 17d) untuk mengisi aset produksi Blender.</summary>
+        public void ConfigureProduction(ClassVisualKit[] kits, WeaponVisual[] weaponVisuals, GameObject[] helmetOptions,
+            GameObject[] backpackOptions, MutationVisual[] mutationVisuals)
+        {
+            if (kits != null) classKits = kits;
+            if (weaponVisuals != null) weapons = weaponVisuals;
+            if (helmetOptions != null) helmets = helmetOptions;
+            if (backpackOptions != null) backpacks = backpackOptions;
+            if (mutationVisuals != null) mutations = mutationVisuals;
+        }
 
         public string GetLimbMeshName(BodyPartType type)
         {
