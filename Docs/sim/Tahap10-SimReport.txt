@@ -1,0 +1,91 @@
+[Sim] SELESAI 40 pertempuran: MENANG 30 (75 %), KALAH 9 (23 %), SERI 1. Rata-rata 5.3 giliran, pemain hidup 2.20, musuh hidup 0.50. ERROR 0.
+#1: KALAH di giliran 4, pemain hidup 0 (HP 0), musuh hidup 2  [P: Juggernaut, Mind Controller, Ordnance, Vanguard | E: Crabman x3, Mind Controller, Juggernaut]
+#2: MENANG di giliran 6, pemain hidup 2 (HP 151), musuh hidup 0  [P: Hazard Spec, Vanguard, Ordnance, Engineer | E: Crabman x3, Hazard Spec, Engineer]
+#3: MENANG di giliran 6, pemain hidup 3 (HP 127), musuh hidup 0  [P: Ordnance, Shock Trooper, Shadow Recon, Engineer | E: Crabman x3, Vanguard, Shock Trooper]
+#4: MENANG di giliran 5, pemain hidup 2 (HP 161), musuh hidup 0  [P: Hazard Spec, Shock Trooper, Engineer, Juggernaut | E: Crabman x3, Shadow Recon, Shock Trooper]
+#5: KALAH di giliran 2, pemain hidup 0 (HP 0), musuh hidup 5  [P: Ordnance, Shadow Recon, Bastion, Mind Controller | E: Crabman x3, Ordnance, Vanguard]
+#6: MENANG di giliran 11, pemain hidup 1 (HP 33), musuh hidup 0  [P: Bastion, Shadow Recon, Marksman, Mind Controller | E: Crabman x3, Marksman, Shock Trooper]
+#7: MENANG di giliran 3, pemain hidup 4 (HP 253), musuh hidup 0  [P: Hazard Spec, Marksman, Vanguard, Shock Trooper | E: Crabman x3, Marksman, Shock Trooper]
+#8: MENANG di giliran 7, pemain hidup 1 (HP 46), musuh hidup 0  [P: Shock Trooper, Hazard Spec, Ordnance, Marksman | E: Crabman x3, Bastion, Shock Trooper]
+#9: MENANG di giliran 3, pemain hidup 4 (HP 351), musuh hidup 0  [P: Shock Trooper, Engineer, Mind Controller, Bastion | E: Crabman x3, Marksman, Juggernaut]
+#10: MENANG di giliran 3, pemain hidup 3 (HP 202), musuh hidup 0  [P: Juggernaut, Vanguard, Engineer, Marksman | E: Crabman x3, Mind Controller, Marksman]
+#11: KALAH di giliran 6, pemain hidup 0 (HP 0), musuh hidup 2  [P: Bastion, Marksman, Shadow Recon, Shock Trooper | E: Crabman x3, Juggernaut, Mind Controller]
+#12: MENANG di giliran 5, pemain hidup 4 (HP 274), musuh hidup 0  [P: Shock Trooper, Ordnance, Engineer, Juggernaut | E: Crabman x3, Mind Controller, Engineer]
+#13: MENANG di giliran 4, pemain hidup 4 (HP 254), musuh hidup 0  [P: Hazard Spec, Juggernaut, Shock Trooper, Shadow Recon | E: Crabman x3, Shock Trooper, Bastion]
+#14: MENANG di giliran 4, pemain hidup 2 (HP 203), musuh hidup 0  [P: Mind Controller, Marksman, Bastion, Ordnance | E: Crabman x3, Marksman, Shadow Recon]
+#15: MENANG di giliran 7, pemain hidup 1 (HP 66), musuh hidup 0  [P: Hazard Spec, Shock Trooper, Vanguard, Marksman | E: Crabman x3, Engineer, Marksman]
+#16: MENANG di giliran 3, pemain hidup 4 (HP 313), musuh hidup 0  [P: Mind Controller, Juggernaut, Bastion, Ordnance | E: Crabman x3, Juggernaut, Shock Trooper]
+#17: KALAH di giliran 6, pemain hidup 0 (HP 0), musuh hidup 2  [P: Shadow Recon, Ordnance, Marksman, Shock Trooper | E: Crabman x3, Engineer, Bastion]
+#18: KALAH di giliran 4, pemain hidup 0 (HP 0), musuh hidup 3  [P: Ordnance, Shadow Recon, Bastion, Marksman | E: Crabman x3, Mind Controller, Juggernaut]
+#19: KALAH di giliran 7, pemain hidup 0 (HP 0), musuh hidup 1  [P: Hazard Spec, Shadow Recon, Marksman, Juggernaut | E: Crabman x3, Bastion, Vanguard]
+#20: MENANG di giliran 6, pemain hidup 3 (HP 200), musuh hidup 0  [P: Bastion, Vanguard, Marksman, Engineer | E: Crabman x3, Ordnance, Engineer]
+#21: KALAH di giliran 4, pemain hidup 0 (HP 0), musuh hidup 1  [P: Hazard Spec, Shadow Recon, Juggernaut, Shock Trooper | E: Crabman x3, Hazard Spec, Vanguard]
+#22: MENANG di giliran 4, pemain hidup 3 (HP 222), musuh hidup 0  [P: Hazard Spec, Vanguard, Mind Controller, Engineer | E: Crabman x3, Hazard Spec, Ordnance]
+#23: MENANG di giliran 5, pemain hidup 4 (HP 99), musuh hidup 0  [P: Juggernaut, Hazard Spec, Marksman, Mind Controller | E: Crabman x3, Shadow Recon, Ordnance]
+#24: MENANG di giliran 4, pemain hidup 4 (HP 227), musuh hidup 0  [P: Bastion, Shock Trooper, Juggernaut, Ordnance | E: Crabman x3, Mind Controller, Juggernaut]
+#25: KALAH di giliran 10, pemain hidup 0 (HP 0), musuh hidup 1  [P: Engineer, Ordnance, Hazard Spec, Shadow Recon | E: Crabman x3, Bastion, Mind Controller]
+#26: MENANG di giliran 6, pemain hidup 3 (HP 251), musuh hidup 0  [P: Marksman, Bastion, Juggernaut, Shock Trooper | E: Crabman x3, Juggernaut, Hazard Spec]
+#27: MENANG di giliran 4, pemain hidup 4 (HP 306), musuh hidup 0  [P: Hazard Spec, Mind Controller, Bastion, Shadow Recon | E: Crabman x3, Engineer, Hazard Spec]
+#28: MENANG di giliran 4, pemain hidup 3 (HP 187), musuh hidup 0  [P: Marksman, Shock Trooper, Mind Controller, Hazard Spec | E: Crabman x3, Shadow Recon, Hazard Spec]
+#29: MENANG di giliran 3, pemain hidup 4 (HP 378), musuh hidup 0  [P: Ordnance, Mind Controller, Hazard Spec, Juggernaut | E: Crabman x3, Marksman, Engineer]
+#30: MENANG di giliran 3, pemain hidup 4 (HP 303), musuh hidup 0  [P: Marksman, Ordnance, Engineer, Juggernaut | E: Crabman x3, Engineer, Shadow Recon]
+#31: MENANG di giliran 9, pemain hidup 2 (HP 134), musuh hidup 0  [P: Vanguard, Juggernaut, Shock Trooper, Bastion | E: Crabman x3, Juggernaut, Bastion]
+#32: MENANG di giliran 8, pemain hidup 2 (HP 72), musuh hidup 0  [P: Bastion, Mind Controller, Shadow Recon, Vanguard | E: Crabman x3, Mind Controller, Engineer]
+#33: MENANG di giliran 2, pemain hidup 4 (HP 334), musuh hidup 0  [P: Hazard Spec, Vanguard, Juggernaut, Ordnance | E: Crabman x3, Shock Trooper, Vanguard]
+#34: MENANG di giliran 3, pemain hidup 3 (HP 220), musuh hidup 0  [P: Vanguard, Marksman, Ordnance, Shadow Recon | E: Crabman x3, Engineer, Mind Controller]
+#35: MENANG di giliran 5, pemain hidup 3 (HP 167), musuh hidup 0  [P: Juggernaut, Shock Trooper, Mind Controller, Engineer | E: Crabman x3, Shock Trooper, Bastion]
+#36: MENANG di giliran 3, pemain hidup 2 (HP 156), musuh hidup 0  [P: Engineer, Marksman, Ordnance, Vanguard | E: Crabman x3, Shock Trooper, Juggernaut]
+#37: MENANG di giliran 6, pemain hidup 1 (HP 100), musuh hidup 0  [P: Bastion, Shock Trooper, Hazard Spec, Juggernaut | E: Crabman x3, Shadow Recon, Juggernaut]
+#38: MENANG di giliran 3, pemain hidup 3 (HP 278), musuh hidup 0  [P: Hazard Spec, Vanguard, Shock Trooper, Ordnance | E: Crabman x3, Shock Trooper, Vanguard]
+#39: KALAH di giliran 6, pemain hidup 0 (HP 0), musuh hidup 2  [P: Juggernaut, Marksman, Mind Controller, Bastion | E: Crabman x3, Vanguard, Juggernaut]
+#40: SERI di giliran 16, pemain hidup 1 (HP 70), musuh hidup 1  [P: Hazard Spec, Vanguard, Bastion, Marksman | E: Crabman x3, Shock Trooper, Mind Controller]
+
+Adrenaline Rush: 25
+Armor Break: 14
+Auto-Turret: 22
+Auto-Turret menembak: 24
+Barrage: 25
+Bash: 33
+Bloodlust: 114
+Brawler: 33
+Cluster Bomb: 26
+Cover dihancurkan: 19
+Dash: 8
+Decoy: 21
+Deploy Bulwark: 41
+Electric Reinforcement: 207
+Extra Pockets: 22
+Field Repair: 18
+Hazard Immunity: 4
+Jet Jump: 44
+Marked for Death: 26
+Master Marksman: 14
+Mind Control: 11
+Mind Crush: 26
+Phalanx: 96
+Psychic Ward (blok): 5
+Quick Aim: 20
+Rapid Clearance: 25
+Rapid Clearance (+AP): 20
+Return Fire: 18
+Shield Bash: 41
+Shredder Round: 24
+Sneak Attack: 10
+Status: Adrenaline: 25
+Status: Armor Break: 7
+Status: Dikendalikan: 10
+Status: Ditandai: 26
+Status: Gentar: 29
+Status: Kebal Hazard: 4
+Status: Lemas: 21
+Status: Panik: 22
+Status: Pendarahan: 10
+Status: Pingsan: 22
+Status: Quick Aim: 20
+Status: Racun: 6
+Status: Rapid Clearance: 25
+Status: Stealth: 11
+Status: Terbakar: 51
+Toxic Payload: 16
+Vanish: 11
+War Cry: 22
