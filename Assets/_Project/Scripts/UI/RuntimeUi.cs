@@ -76,6 +76,7 @@ namespace TurnBasedTactics.UI
             button.targetGraphic = image;
             text = NewText("Label", image.transform, fontSize, TextAnchor.MiddleCenter, Color.white);
             text.text = label;
+            TouchTargets.Ensure((RectTransform)image.transform); // minimal ±48dp di HP (lihat TouchTargets)
             return button;
         }
     }

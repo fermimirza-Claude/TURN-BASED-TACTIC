@@ -783,6 +783,7 @@ namespace TurnBasedTactics.Strategy
             button.targetGraphic = rect.GetComponent<Image>();
             labelText = Label("Label", rect, Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(-16f, -8f), fontSize, TextAnchor.MiddleCenter);
             labelText.text = label;
+            TouchTargets.Ensure(rect); // Tahap 19: area sentuh minimal ±48dp
             return button;
         }
     }

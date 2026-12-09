@@ -24,7 +24,7 @@ namespace TurnBasedTactics.Tutorial
             bool done = session != null && session.tutorialDone;
             Color color = done ? new Color(0.2f, 0.28f, 0.36f, 0.95f) : new Color(0.2f, 0.7f, 0.4f, 0.95f);
             // Kiri bawah di atas tombol MARKAS (Tahap 19: dulu di kiri atas dan menimpa banner darurat).
-            Button button = RuntimeUi.NewButton("TutorialButton", parent, new Vector2(0f, 0f), new Vector2(20f, 316f), new Vector2(240f, 80f),
+            Button button = RuntimeUi.NewButton("TutorialButton", parent, new Vector2(0f, 0f), new Vector2(20f, 316f), new Vector2(240f, 110f),
                 color, "TUTORIAL", 30, out _);
             button.onClick.AddListener(Launch);
         }

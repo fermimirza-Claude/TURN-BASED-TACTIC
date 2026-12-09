@@ -457,6 +457,7 @@ namespace TurnBasedTactics.UI
             label = NewText("Label", rect, fontSize, TextAnchor.MiddleCenter);
             label.text = text;
             Stretch(label.rectTransform, 6f);
+            TouchTargets.Ensure(rect); // Tahap 19: area sentuh minimal ±48dp
             return button;
         }
 

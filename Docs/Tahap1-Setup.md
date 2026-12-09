@@ -693,3 +693,10 @@ Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit
 ## Yang diukur di HP (isi setelah uji)
 - FPS di peta 48×48 malam + fog, 8 vs 12 unit, tiap preset.
 - RAM puncak (target < 1 GB di HP 4 GB), suhu setelah 15 menit.
+
+## Tahap 19b — Area sentuh minimum (UI/UX Android)
+
+- `UI/TouchTargets`: setiap tombol uGUI yang lebih kecil dari **110 unit** (≈48dp ≈ 7,7 mm di HP 6,5") otomatis diberi child `HitArea` (Image transparan, `cullTransparentMesh` → tidak digambar, `LayoutElement.ignoreLayout`). Visual tombol tidak berubah, hanya area ketuk yang melebar. Diterapkan saat scene dimuat + sekali lagi sebelum frame pertama digambar (HUD yang dibangun di `Start`), serta oleh `RuntimeUi.NewButton`, `GeoscapeHud`, dan `AbilityBarView`.
+- **Tools > Turn Based Tactics > Audit UI Sentuh (Play Mode)**: cek tombol terlalu kecil, tumpang-tindih area ketuk, dan font < 22. Hasil di `Logs/UiAudit.txt`.
+- Hasil uji Editor: Geoscape 11 tombol / Battle 10 tombol → 0 terlalu kecil, 0 tumpang-tindih, 0 teks kecil. Tombol TUTORIAL Geoscape dibesarkan ke 240x110 agar area ketuknya tidak menimpa MARKAS.
+- Unity 6000.6.12f1 + Android Build Support diinstal ke `F:\TURN BASED TACTIC\UnityEditors` (Unity Hub masih meminta izin admin/UAC sekali).
