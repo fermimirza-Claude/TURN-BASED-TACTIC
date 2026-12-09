@@ -715,3 +715,14 @@ Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit
 - `Builds/Android/TBT_dev.apk` = **37,3 MB** (Development, overlay FPS aktif, 3,6 menit build pertama). `Builds/Android/TBT_release.apk` = **28,2 MB** (2,1 menit). Keduanya 0 error.
 - Catatan: angka "Complete build size" di log Unity (572 MB) adalah data sebelum dikemas (termasuk simbol native IL2CPP), bukan ukuran APK. `Logs/BuildReport.txt` sekarang menulis ukuran file APK yang sebenarnya.
 - Pasang ke HP: salin APK ke HP lalu buka (izinkan "Install unknown apps"), atau `adb install -r Builds/Android/TBT_dev.apk`. Release masih ditandatangani debug keystore Unity: ganti keystore sendiri sebelum Play Store.
+
+## Tahap 19e — Optimasi ukuran build Android
+
+Menu **Tools > Turn Based Tactics > Optimasi Ukuran Android (Audit + Terapkan)** → `Logs/SizeAudit.txt`.
+
+- **Audit**: `Assets` hanya ±2,2 MB di disk (mayoritas script). Isi APK didominasi library engine (Unity + IL2CPP), splash logo Unity Personal (2,7 MB, wajib untuk lisensi Personal) dan tekstur film grain bawaan URP.
+- **Tekstur** (`AndroidImportRules`, berlaku juga untuk aset baru): palet `ASTC 4x4` (sel 16 px = blok 4x4 satu warna → warna identik, 4x lebih kecil dari RGBA32); UI/Sprite `ASTC 6x6` max 1024 tanpa mipmap; lingkungan `ASTC 8x8` max 1024; prop/placeholder `ASTC 8x8` max 512; VFX `ASTC 6x6` max 512; karakter/senjata `ASTC 6x6` max 1024; Read/Write OFF.
+- **Model**: Mesh Compression Medium, Read/Write OFF, Animation Compression Optimal.
+- **Audio** (belum ada file; aturan siap): Vorbis 60%, BGM (folder Music/BGM atau `BGM_*`) Streaming, SFX Decompress On Load.
+- **Player Settings**: IL2CPP + ARM64 saja, Managed Stripping **Medium** + `Assets/_Project/link.xml` (Assembly-CSharp & UnityEngine.UI utuh), Strip Engine Code ON, Optimize Mesh Data ON, IL2CPP Code Generation "Optimize Size". `ShaderVariantStripper` membuang varian `DEBUG_DISPLAY` di Release (URP sudah memangkasnya, jadi 2.562 → 2.562).
+- **Hasil**: `TBT_release.apk` **28,2 MB → 23,0 MB (−18%)**, 0 error. Uji Editor: warna palet karakter tetap, battle autopilot menang, 0 error/warning.
