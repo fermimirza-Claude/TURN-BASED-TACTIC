@@ -38,10 +38,10 @@ namespace TurnBasedTactics.Abilities
             }
 
             int armor = target.Limbs != null ? target.Limbs.GetArmor(hitPart) : 0;
-            string extra = knockbackTiles > 0 ? $", dorong {knockbackTiles} tile" : string.Empty;
-            if (cancelsOverwatch && target.IsOnOverwatch) extra += ", batalkan Overwatch";
+            string extra = knockbackTiles > 0 ? $", knockback {knockbackTiles} tiles" : string.Empty;
+            if (cancelsOverwatch && target.IsOnOverwatch) extra += ", cancels Overwatch";
             if (statusOnHit != null) extra += $", {statusOnHit.DisplayName}";
-            return $"{DisplayName} → {target.name}: ~{Mathf.Max(0, damage - armor)} damage{extra}";
+            return $"{DisplayName} → {target.ClassName}: ~{Mathf.Max(0, damage - armor)} damage{extra}";
         }
 
         public override IEnumerator Execute(AbilityContext context)
@@ -83,7 +83,7 @@ namespace TurnBasedTactics.Abilities
                 if (cancelsOverwatch && target.IsOnOverwatch && OverwatchSystem.Instance != null)
                 {
                     OverwatchSystem.Instance.CancelOverwatch(target);
-                    extra += ", Overwatch batal";
+                    extra += ", Overwatch cancelled";
                 }
 
                 if (statusOnHit != null && target.Abilities.ApplyStatus(statusOnHit, user))
@@ -97,12 +97,12 @@ namespace TurnBasedTactics.Abilities
                     yield return Knockback(user, target, result => pushed = result);
                     if (pushed > 0)
                     {
-                        extra += $", terdorong {pushed} tile";
+                        extra += $", pushed {pushed} tiles";
                     }
                 }
             }
 
-            context.Summary = $"{user.name} {DisplayName} → {target.name}{(target.IsDead ? " (TUMBANG)" : string.Empty)}{extra}";
+            context.Summary = $"{user.ClassName} {DisplayName} → {target.ClassName}{(target.IsDead ? " (DOWN)" : string.Empty)}{extra}";
         }
 
         /// <summary>

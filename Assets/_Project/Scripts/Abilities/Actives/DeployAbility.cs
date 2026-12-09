@@ -49,13 +49,13 @@ namespace TurnBasedTactics.Abilities
             reason = string.Empty;
             if (kind != DeployKind.Bulwark && deployedUnit == null)
             {
-                reason = "Definisi objek belum diisi";
+                reason = "Deploy object not set";
                 return false;
             }
 
             if (kind != DeployKind.Bulwark && CountActive(user) >= maxActive)
             {
-                reason = $"Maks {maxActive} {DisplayName} aktif";
+                reason = $"Max {maxActive} {DisplayName} active";
                 return false;
             }
 
@@ -80,7 +80,7 @@ namespace TurnBasedTactics.Abilities
                 // Bulwark: tap tile di sebelah (4 arah) untuk menentukan arah dinding.
                 if (Mathf.Abs(tile.x - user.GridPosition.x) + Mathf.Abs(tile.z - user.GridPosition.z) != 1)
                 {
-                    reason = "Tap tile di depan (atas/bawah/kiri/kanan) unit";
+                    reason = "Tap a tile next to the unit (N/E/S/W)";
                     return false;
                 }
 
@@ -89,7 +89,7 @@ namespace TurnBasedTactics.Abilities
 
             if (!AbilityUtil.IsFreeTile(tile))
             {
-                reason = "Tile harus kosong";
+                reason = "Tile must be empty";
                 return false;
             }
 
@@ -103,9 +103,9 @@ namespace TurnBasedTactics.Abilities
                 case DeployKind.Bulwark:
                     return $"{DisplayName}: dinding Full Cover ke arah {tile} (ikut bergerak, sampai giliranmu berikutnya)";
                 case DeployKind.Decoy:
-                    return $"{DisplayName} di {tile}: hologram {(deployedUnit != null ? deployedUnit.MaxHitPoints : 0)} HP, memancing tembakan & Overwatch, {lifetimeTurns} giliran";
+                    return $"{DisplayName} at {tile}: {(deployedUnit != null ? deployedUnit.MaxHitPoints : 0)} HP hologram, draws fire & Overwatch, {lifetimeTurns} turns";
                 default:
-                    return $"{DisplayName} di {tile}: menembak otomatis + Overwatch, {lifetimeTurns} giliran";
+                    return $"{DisplayName} at {tile}: auto-fire + Overwatch, {lifetimeTurns} turns";
             }
         }
 
@@ -131,7 +131,7 @@ namespace TurnBasedTactics.Abilities
                     yield return CombatVfx.Instance.BurstRoutine(world * 0.5f + user.transform.position * 0.5f, 1.2f, vfxColor, 0.35f);
                 }
 
-                context.Summary = $"{user.name}: {DisplayName} dipasang (Full Cover bergerak)";
+                context.Summary = $"{user.ClassName}: {DisplayName} deployed (mobile Full Cover)";
                 yield break;
             }
 
@@ -142,7 +142,7 @@ namespace TurnBasedTactics.Abilities
 
             if (!AbilityUtil.IsFreeTile(tile))
             {
-                context.Summary = $"{DisplayName} gagal: tile terisi";
+                context.Summary = $"{DisplayName} failed: tile occupied";
                 yield break;
             }
 
@@ -163,11 +163,11 @@ namespace TurnBasedTactics.Abilities
                     OverwatchSystem.Instance.TryEnterOverwatch(deployed, out _);
                 }
 
-                context.Summary = $"{user.name}: {DisplayName} aktif di {tile} (siaga)";
+                context.Summary = $"{user.ClassName}: {DisplayName} active at {tile} (overwatch)";
             }
             else
             {
-                context.Summary = $"{user.name}: {DisplayName} di {tile}";
+                context.Summary = $"{user.ClassName}: {DisplayName} at {tile}";
                 if (OverwatchSystem.Instance != null)
                 {
                     int reactions = 0;

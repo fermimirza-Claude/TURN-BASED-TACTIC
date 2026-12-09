@@ -177,32 +177,32 @@ namespace TurnBasedTactics.Actions
             reason = string.Empty;
             if (user == null || user.IsDead || item == null)
             {
-                reason = "Tidak ada unit";
+                reason = "No unit";
                 return false;
             }
 
             if (user.Inventory.GetCharges(item) <= 0)
             {
-                reason = $"{item.DisplayName} habis";
+                reason = $"No {item.DisplayName} left";
                 return false;
             }
 
             int cost = user.GetItemCost(item);
             if (!user.CanSpendActionPoints(cost))
             {
-                reason = $"AP kurang ({cost} AP)";
+                reason = $"Not enough AP ({cost} AP)";
                 return false;
             }
 
             if (item is GrenadeDefinition && user.Abilities != null && !user.Abilities.CanAttack)
             {
-                reason = "Panik: tidak bisa menyerang";
+                reason = "Panicked: cannot attack";
                 return false;
             }
 
             if (item.RequiresFreeArm && user.Limbs != null && user.Limbs.FunctionalArms == 0)
             {
-                reason = "Kedua tangan hancur";
+                reason = "Both arms disabled";
                 return false;
             }
 
@@ -215,7 +215,7 @@ namespace TurnBasedTactics.Actions
             reason = string.Empty;
             if (!levelGrid.IsValidGridPosition(tile))
             {
-                reason = "Di luar peta";
+                reason = "Outside the map";
                 return false;
             }
 
@@ -226,13 +226,13 @@ namespace TurnBasedTactics.Actions
                 Unit target = levelGrid.GetOccupant(tile) as Unit;
                 if (target == null || target.IsDead || target.IsEnemy != user.IsEnemy)
                 {
-                    reason = "Pilih unit kawan (atau diri sendiri)";
+                    reason = "Pick an ally (or yourself)";
                     return false;
                 }
 
                 if (chebyshev > Mathf.FloorToInt(item.MaxRangeTiles))
                 {
-                    reason = "Terlalu jauh (harus di tile sebelah)";
+                    reason = "Too far (must be adjacent)";
                     return false;
                 }
 
@@ -242,13 +242,13 @@ namespace TurnBasedTactics.Actions
             float distanceTiles = FlatDistance(user.transform.position, levelGrid.GetWorldPosition(tile)) / levelGrid.CellSize;
             if (distanceTiles > item.MaxRangeTiles + 0.01f)
             {
-                reason = $"Terlalu jauh (maks {item.MaxRangeTiles:0} tile)";
+                reason = $"Too far (max {item.MaxRangeTiles:0} tiles)";
                 return false;
             }
 
             if (tile == user.GridPosition)
             {
-                reason = "Jangan lempar ke kaki sendiri";
+                reason = "Do not throw at your own feet";
                 return false;
             }
 
@@ -484,23 +484,23 @@ namespace TurnBasedTactics.Actions
                 DrawRing(impact, grenade.BlastRadius);
                 CollectBlastTiles(impact, grenade.BlastRadius);
 
-                textBuilder.Append(grenade.DisplayName).Append(clear ? ": " : " (MENABRAK obstacle!): ");
+                textBuilder.Append(grenade.DisplayName).Append(clear ? ": " : " (HITS obstacle!): ");
                 AppendHits(previewHits, targetingUser);
-                textBuilder.Append("  -  tap lagi / LEMPAR");
+                textBuilder.Append("  -  tap again / THROW");
             }
             else if (targetingItem is MedkitDefinition medkit)
             {
                 HidePreviewVisuals();
                 Unit target = levelGrid.GetOccupant(tile) as Unit;
                 int heal = Mathf.Min(medkit.HealAmount, target.MaxHitPoints - target.HitPoints);
-                textBuilder.Append(medkit.DisplayName).Append(" → ").Append(target.name)
+                textBuilder.Append(medkit.DisplayName).Append(" → ").Append(target.ClassName)
                     .Append(": +").Append(heal).Append(" HP");
                 if (target.Limbs != null && target.Limbs.StatusText.Length > 0 && medkit.RestoresDisabledParts)
                 {
-                    textBuilder.Append(", pulihkan ").Append(target.Limbs.StatusText.Replace("X ", string.Empty));
+                    textBuilder.Append(", restores ").Append(target.Limbs.StatusText.Replace("X ", string.Empty));
                 }
 
-                textBuilder.Append("  -  tap lagi / PAKAI");
+                textBuilder.Append("  -  tap again / USE");
                 blastTiles.Add(tile);
             }
 
@@ -512,7 +512,7 @@ namespace TurnBasedTactics.Actions
         {
             if (hits.Count == 0)
             {
-                textBuilder.Append("tidak ada yang kena");
+                textBuilder.Append("no one hit");
                 return;
             }
 
@@ -524,7 +524,7 @@ namespace TurnBasedTactics.Actions
                 }
 
                 BlastHit hit = hits[i];
-                textBuilder.Append(hit.unit.name).Append(" -").Append(hit.damage);
+                textBuilder.Append(hit.unit.ClassName).Append(" -").Append(hit.damage);
                 if (hit.covered)
                 {
                     textBuilder.Append(" (cover)");
@@ -532,7 +532,7 @@ namespace TurnBasedTactics.Actions
 
                 if (hit.unit.IsEnemy == user.IsEnemy)
                 {
-                    textBuilder.Append(" (KAWAN!)");
+                    textBuilder.Append(" (ALLY!)");
                 }
             }
         }
@@ -663,7 +663,7 @@ namespace TurnBasedTactics.Actions
             // Ledakan: hitung ulang korban di posisi sekarang (bisa berubah sejak preview, mis. ada yang mati).
             CollectBlastHits(grenade, impact, executeHits);
             textBuilder.Clear();
-            textBuilder.Append(thrower.name).Append(" melempar ").Append(grenade.DisplayName).Append(": ");
+            textBuilder.Append(thrower.ClassName).Append(" throws ").Append(grenade.DisplayName).Append(": ");
             AppendHits(executeHits, thrower);
             string summary = textBuilder.ToString();
             Debug.Log($"[Item] {summary}");
@@ -713,7 +713,7 @@ namespace TurnBasedTactics.Actions
             }
 
             string summary = target == user
-                ? $"{user.name} memakai {medkit.DisplayName}: +{healed} HP"
+                ? $"{user.ClassName} uses {medkit.DisplayName}: +{healed} HP"
                 : $"{user.name} merawat {target.name}: +{healed} HP";
             Debug.Log($"[Item] {summary}");
             OnItemUsed?.Invoke(user, medkit, summary);

@@ -146,7 +146,7 @@ namespace TurnBasedTactics.UI
             }
 
             StringBuilder text = new StringBuilder(512);
-            text.Append("<b>").Append(boss.Definition.BossTitle).Append("</b> — boss 2x2, tidak bisa bergerak.\n");
+            text.Append("<b>").Append(boss.Definition.BossTitle).Append("</b> — 2x2 boss, cannot move.\n");
             for (int i = 0; i < boss.LimbCount; i++)
             {
                 text.Append("• <b>").Append(boss.GetLimbName(i)).Append("</b> (")
@@ -161,11 +161,11 @@ namespace TurnBasedTactics.UI
         {
             switch (role)
             {
-                case BossLimbRole.Core: return "karapas inti. Hancurkan agar organ lain lebih tembus ke HP inti.";
-                case BossLimbRole.Crown: return "mahkota psionik, titik lemah. Hancur = tembakan boss meleset.";
-                case BossLimbRole.AcidCannon: return "meriam asam. Hancur = boss tidak bisa menembak.";
-                case BossLimbRole.Claw: return "cakar. Menyapu prajurit yang menempel tiap giliran musuh.";
-                case BossLimbRole.SpawnSac: return "kantung telur. Menetaskan Crabman tiap 2 giliran.";
+                case BossLimbRole.Core: return "core carapace. Break it so other organs bleed through to core HP.";
+                case BossLimbRole.Crown: return "psionic crown, weak point. Broken = boss shots miss.";
+                case BossLimbRole.AcidCannon: return "acid cannon. Broken = boss cannot shoot.";
+                case BossLimbRole.Claw: return "claw. Sweeps adjacent soldiers every enemy turn.";
+                case BossLimbRole.SpawnSac: return "spawn sac. Hatches a Crabman every 2 turns.";
                 default: return string.Empty;
             }
         }

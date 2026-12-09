@@ -23,6 +23,6 @@ namespace TurnBasedTactics.Data
         public bool RestoresDisabledParts => restoresDisabledParts;
 
         public override ItemTargeting Targeting => ItemTargeting.FriendlyUnit;
-        public override string Summary => $"+{healAmount} HP, +{limbHealAmount} tiap bagian";
+        public override string Summary => $"+{healAmount} HP, +{limbHealAmount} per body part";
     }
 }

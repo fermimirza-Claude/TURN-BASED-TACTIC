@@ -57,13 +57,13 @@ namespace TurnBasedTactics.Abilities
 
             if (tile == user.GridPosition || !AbilityUtil.IsFreeTile(tile))
             {
-                reason = "Tile tujuan harus kosong";
+                reason = "Destination tile must be empty";
                 return false;
             }
 
             if (!isJump && !Pathfinder.TryFindPath(user.GridPosition, tile, user, path, out _, MaxPathCost))
             {
-                reason = $"Tidak ada jalur ≤ {RangeTiles:0} tile";
+                reason = $"No path within {RangeTiles:0} tiles";
                 return false;
             }
 
@@ -107,7 +107,7 @@ namespace TurnBasedTactics.Abilities
                 }
             }
 
-            context.Summary = $"{user.name}: {DisplayName} ke {target}";
+            context.Summary = $"{user.ClassName}: {DisplayName} to {target}";
         }
 
         /// <summary>

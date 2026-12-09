@@ -222,7 +222,7 @@ namespace TurnBasedTactics.Units
             int arms = FunctionalArms;
             if (arms == 0)
             {
-                reason = "Kedua tangan hancur";
+                reason = "Both arms disabled";
                 return false;
             }
 
@@ -528,16 +528,16 @@ namespace TurnBasedTactics.Units
             switch (type)
             {
                 case BodyPartType.Legs:
-                    return $"Biaya gerak x{plan.BrokenLegsMoveCostMultiplier:0.##}.";
+                    return $"Move cost x{plan.BrokenLegsMoveCostMultiplier:0.##}.";
                 case BodyPartType.LeftArm:
                 case BodyPartType.RightArm:
                     return FunctionalArms == 0
-                        ? "Kedua tangan hancur: tidak bisa menembak."
-                        : $"Spread x{plan.BrokenArmSpreadMultiplier:0.##}, senjata berat tidak bisa dipakai.";
+                        ? "Both arms disabled: cannot shoot."
+                        : $"Spread x{plan.BrokenArmSpreadMultiplier:0.##}, heavy weapons unusable.";
                 case BodyPartType.Head:
                     return $"Spread x{plan.BrokenHeadSpreadMultiplier:0.##}.";
                 case BodyPartType.Torso:
-                    return $"Pendarahan {plan.BrokenTorsoBleedPerTurn} HP per giliran.";
+                    return $"Bleeding {plan.BrokenTorsoBleedPerTurn} HP per turn.";
                 default:
                     return string.Empty;
             }

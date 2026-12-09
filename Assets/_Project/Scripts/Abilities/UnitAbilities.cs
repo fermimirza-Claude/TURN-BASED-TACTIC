@@ -774,33 +774,33 @@ namespace TurnBasedTactics.Abilities
             reason = string.Empty;
             if (slot == null || unit == null || unit.IsDead)
             {
-                reason = "Tidak ada unit";
+                reason = "No unit";
                 return false;
             }
 
             ActiveAbilityDefinition ability = slot.Definition;
             if (slot.Cooldown > 0)
             {
-                reason = $"{ability.DisplayName} cooldown {slot.Cooldown} giliran";
+                reason = $"{ability.DisplayName} cooldown {slot.Cooldown} turns";
                 return false;
             }
 
             if (ability.MaxUsesPerBattle > 0 && slot.Uses >= ability.MaxUsesPerBattle)
             {
-                reason = $"{ability.DisplayName} sudah habis dipakai";
+                reason = $"{ability.DisplayName} has no uses left";
                 return false;
             }
 
             int cost = GetCost(slot);
             if (!unit.CanSpendActionPoints(cost))
             {
-                reason = $"AP kurang ({cost} AP)";
+                reason = $"Not enough AP ({cost} AP)";
                 return false;
             }
 
             if (ability.IsOffensive && !CanAttack)
             {
-                reason = "Panik: tidak bisa menyerang";
+                reason = "Panicked: cannot attack";
                 return false;
             }
 
@@ -865,7 +865,7 @@ namespace TurnBasedTactics.Abilities
             yield return CombatReactions.ResolvePending();
             OnAnyAbilityExecuting?.Invoke(false);
 
-            string summary = context.Summary.Length > 0 ? context.Summary : $"{unit.name}: {ability.DisplayName}";
+            string summary = context.Summary.Length > 0 ? context.Summary : $"{unit.ClassName}: {ability.DisplayName}";
             Debug.Log($"[Skill] {summary}");
             OnAnyAbilityUsed?.Invoke(unit, ability, summary);
         }

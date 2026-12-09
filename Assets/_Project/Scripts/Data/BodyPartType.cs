@@ -19,8 +19,8 @@ namespace TurnBasedTactics.Data
         public const int Count = 5;
 
         // String statis: dipakai UI tanpa alokasi string baru.
-        private static readonly string[] displayNames = { "Kepala", "Badan", "Tangan Kiri", "Tangan Kanan", "Kaki" };
-        private static readonly string[] shortNames = { "Kpl", "Bdn", "TgnKi", "TgnKa", "Kaki" };
+        private static readonly string[] displayNames = { "Head", "Torso", "Left Arm", "Right Arm", "Legs" };
+        private static readonly string[] shortNames = { "HEAD", "TORSO", "L.ARM", "R.ARM", "LEGS" };
 
         public static string DisplayName(BodyPartType type) => displayNames[(int)type];
         public static string ShortName(BodyPartType type) => shortNames[(int)type];

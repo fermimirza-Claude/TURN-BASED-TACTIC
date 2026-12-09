@@ -58,37 +58,37 @@ namespace TurnBasedTactics.EditorTools
             // Grup eksklusif: 1 = sikap tempur (Hati-hati vs Nekat), 2 = gaya bidik (Mata Elang vs Tenang).
             PerkPassive[] perks =
             {
-                Perk("PK_Quarterback", "Quarterback", "Pelempar andal: +1 granat di awal misi.", new Color(1f, 0.75f, 0.3f), 0, 1f,
+                Perk("PK_Quarterback", "Quarterback", "Reliable thrower: +1 grenade at mission start.", new Color(1f, 0.75f, 0.3f), 0, 1f,
                     p =>
                     {
                         p.FindProperty("bonusItem").objectReferenceValue = grenade;
                         p.FindProperty("bonusItemCount").intValue = 1;
                     }),
-                Perk("PK_Cautious", "Hati-hati", "Damage diterima x0.85, damage diberikan x0.9.", new Color(0.5f, 0.8f, 1f), 1, 1f,
+                Perk("PK_Cautious", "Cautious", "Damage taken x0.85, damage dealt x0.9.", new Color(0.5f, 0.8f, 1f), 1, 1f,
                     p =>
                     {
                         p.FindProperty("incomingDamageMultiplier").floatValue = 0.85f;
                         p.FindProperty("outgoingDamageMultiplier").floatValue = 0.9f;
                     }),
-                Perk("PK_Reckless", "Nekat", "Damage diberikan x1.2, damage diterima x1.15.", new Color(1f, 0.35f, 0.3f), 1, 1f,
+                Perk("PK_Reckless", "Reckless", "Damage dealt x1.2, damage taken x1.15.", new Color(1f, 0.35f, 0.3f), 1, 1f,
                     p =>
                     {
                         p.FindProperty("outgoingDamageMultiplier").floatValue = 1.2f;
                         p.FindProperty("incomingDamageMultiplier").floatValue = 1.15f;
                     }),
-                Perk("PK_EagleEye", "Mata Elang", "Sebaran peluru x0.85.", new Color(0.9f, 0.9f, 0.4f), 2, 1f,
+                Perk("PK_EagleEye", "Eagle Eye", "Bullet spread x0.85.", new Color(0.9f, 0.9f, 0.4f), 2, 1f,
                     p => p.FindProperty("spreadMultiplier").floatValue = 0.85f),
-                Perk("PK_Steady", "Tenang", "Sebaran peluru x0.7 bila belum bergerak giliran ini.", new Color(0.6f, 0.9f, 0.7f), 2, 1f,
+                Perk("PK_Steady", "Steady", "Bullet spread x0.7 if not moved this turn.", new Color(0.6f, 0.9f, 0.7f), 2, 1f,
                     p =>
                     {
                         p.FindProperty("spreadMultiplier").floatValue = 0.7f;
                         p.FindProperty("spreadOnlyWhenStationary").boolValue = true;
                     }),
-                Perk("PK_Sprinter", "Pelari", "Biaya gerak x0.85.", new Color(0.4f, 1f, 0.6f), 0, 1f,
+                Perk("PK_Sprinter", "Sprinter", "Move cost x0.85.", new Color(0.4f, 1f, 0.6f), 0, 1f,
                     p => p.FindProperty("moveCostMultiplier").floatValue = 0.85f),
-                Perk("PK_Brute", "Kekar", "+2 armor semua bagian tubuh.", new Color(0.7f, 0.6f, 0.5f), 0, 1f,
+                Perk("PK_Brute", "Brute", "+2 armor on all body parts.", new Color(0.7f, 0.6f, 0.5f), 0, 1f,
                     p => p.FindProperty("allArmorBonus").intValue = 2),
-                Perk("PK_FieldMedic", "Paramedis", "+1 medkit di awal misi.", new Color(0.5f, 1f, 0.8f), 0, 0.8f,
+                Perk("PK_FieldMedic", "Field Medic", "+1 medkit at mission start.", new Color(0.5f, 1f, 0.8f), 0, 0.8f,
                     p =>
                     {
                         p.FindProperty("bonusItem").objectReferenceValue = medkit;

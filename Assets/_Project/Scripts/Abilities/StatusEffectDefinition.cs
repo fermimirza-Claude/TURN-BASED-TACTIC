@@ -142,21 +142,21 @@ namespace TurnBasedTactics.Abilities
                 text.Append(part);
             }
 
-            if (damagePerTurn > 0) Add($"{damagePerTurn} damage {damageType}/giliran");
-            if (armorShredPerTurn > 0) Add($"armor -{armorShredPerTurn}/giliran");
+            if (damagePerTurn > 0) Add($"{damagePerTurn} {damageType} damage/turn");
+            if (armorShredPerTurn > 0) Add($"armor -{armorShredPerTurn}/turn");
             if (actionPointPenalty > 0) Add($"AP -{actionPointPenalty}");
-            if (outgoingDamageMultiplier != 1f) Add($"damage keluar x{outgoingDamageMultiplier:0.##}");
-            if (incomingDamageMultiplier != 1f) Add($"damage diterima x{incomingDamageMultiplier:0.##}");
+            if (outgoingDamageMultiplier != 1f) Add($"damage dealt x{outgoingDamageMultiplier:0.##}");
+            if (incomingDamageMultiplier != 1f) Add($"damage taken x{incomingDamageMultiplier:0.##}");
             if (spreadMultiplier != 1f) Add($"spread x{spreadMultiplier:0.##}");
-            if (moveCostMultiplier != 1f) Add($"biaya gerak x{moveCostMultiplier:0.##}");
-            if (shotCostReduction > 0) Add($"tembak -{shotCostReduction} AP");
-            if (fixedActionCost > 0) Add($"semua aksi {fixedActionCost} AP");
-            if (actionPointsOnKill > 0) Add($"+{actionPointsOnKill} AP tiap kill");
-            if (armorBreakOnHit) Add("tembakan menghancurkan armor");
-            if (grantsStealth) Add("tak terlihat musuh");
-            if (mindControl) Add("dikendalikan pihak lawan");
-            if (blocksAttacks) Add("tidak bisa menyerang");
-            if (immunities != DamageTypeMask.None) Add($"kebal {immunities}");
+            if (moveCostMultiplier != 1f) Add($"move cost x{moveCostMultiplier:0.##}");
+            if (shotCostReduction > 0) Add($"shots -{shotCostReduction} AP");
+            if (fixedActionCost > 0) Add($"all actions {fixedActionCost} AP");
+            if (actionPointsOnKill > 0) Add($"+{actionPointsOnKill} AP per kill");
+            if (armorBreakOnHit) Add("shots shred armor");
+            if (grantsStealth) Add("invisible to enemies");
+            if (mindControl) Add("controlled by the enemy");
+            if (blocksAttacks) Add("cannot attack");
+            if (immunities != DamageTypeMask.None) Add($"immune to {immunities}");
             return text.ToString();
         }
 

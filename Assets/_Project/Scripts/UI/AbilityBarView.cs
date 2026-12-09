@@ -435,7 +435,7 @@ namespace TurnBasedTactics.UI
             fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
             fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
 
-            passiveText = NewText("PassiveText", plate, 20, TextAnchor.MiddleRight);
+            passiveText = NewText("PassiveText", plate, 24, TextAnchor.MiddleRight);
             passiveText.resizeTextForBestFit = false;
             passiveText.horizontalOverflow = HorizontalWrapMode.Overflow;
             passiveText.verticalOverflow = VerticalWrapMode.Overflow;

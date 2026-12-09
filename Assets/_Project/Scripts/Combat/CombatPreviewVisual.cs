@@ -220,8 +220,8 @@ namespace TurnBasedTactics.Combat
                     TextMesh label = labelPool.Get();
                     label.transform.position = levelGrid.GetWorldPosition(enemy.GridPosition) + Vector3.up * 2.4f;
                     label.text = result.HasLineOfSight
-                        ? $"{result.VisiblePoints}/{result.TotalPoints} terlihat\nCover: {CoverLabel(result.TargetCover)}"
-                        : "Tidak terlihat";
+                        ? $"{result.VisiblePoints}/{result.TotalPoints} visible\nCover: {CoverLabel(result.TargetCover)}"
+                        : "Not visible";
                     label.color = color;
                     activeLabels.Add(label);
                 }

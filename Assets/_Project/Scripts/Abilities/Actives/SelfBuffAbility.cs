@@ -55,13 +55,13 @@ namespace TurnBasedTactics.Abilities
             reason = string.Empty;
             if (status != null && user.Abilities.HasStatus(status))
             {
-                reason = $"{status.DisplayName} sudah aktif";
+                reason = $"{status.DisplayName} already active";
                 return false;
             }
 
             if (requiresCover && CoverSystem.GetBestCover(LevelGrid.Instance, user.GridPosition) == CoverType.None)
             {
-                reason = "Harus di sebelah cover";
+                reason = "Must be next to cover";
                 return false;
             }
 
@@ -82,8 +82,8 @@ namespace TurnBasedTactics.Abilities
             }
 
             context.Summary = cleansed > 0
-                ? $"{user.name}: {DisplayName} (+{status?.DisplayName}, {cleansed} status dibersihkan)"
-                : $"{user.name}: {DisplayName}{(applied ? string.Empty : " (tidak berefek)")}";
+                ? $"{user.ClassName}: {DisplayName} (+{status?.DisplayName}, {cleansed} effects cleansed)"
+                : $"{user.ClassName}: {DisplayName}{(applied ? string.Empty : " (no effect)")}";
         }
 
         public override float EvaluateForAI(AbilityAIQuery query, out GridPosition tile)

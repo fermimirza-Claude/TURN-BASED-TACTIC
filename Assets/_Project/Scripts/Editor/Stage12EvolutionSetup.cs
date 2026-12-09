@@ -51,7 +51,7 @@ namespace TurnBasedTactics.EditorTools
             StatusEffectDefinition acid = AssetDatabase.LoadAssetAtPath<StatusEffectDefinition>(AcidPath);
             MutationPassive[] mutations =
             {
-                Mutation("MU_HeadCarapace", "Karapas Kepala", "Kepala alien dilapisi karapas: +12 armor kepala.", new Color(0.55f, 0.85f, 1f),
+                Mutation("MU_HeadCarapace", "Head Carapace", "Alien head is plated with carapace: +12 head armor.", new Color(0.55f, 0.85f, 1f),
                     PlayerTactic.Headshot, p =>
                     {
                         p.FindProperty("armoredPart").enumValueIndex = (int)BodyPartType.Head;
@@ -60,7 +60,7 @@ namespace TurnBasedTactics.EditorTools
                         p.FindProperty("markerOffset").vector3Value = new Vector3(0f, 0.95f, 0f);
                         p.FindProperty("markerScale").vector3Value = new Vector3(0.6f, 0.22f, 0.6f);
                     }),
-                Mutation("MU_AcidSpitter", "Kelenjar Asam", "Tembakan alien lebih akurat (spread x0.8) dan 50% memberi Asam.", new Color(0.55f, 1f, 0.15f),
+                Mutation("MU_AcidSpitter", "Acid Spitter", "Alien shots are more accurate (spread x0.8) and 50% apply Acid.", new Color(0.55f, 1f, 0.15f),
                     PlayerTactic.LongRange, p =>
                     {
                         p.FindProperty("spreadMultiplier").floatValue = 0.8f;
@@ -70,7 +70,7 @@ namespace TurnBasedTactics.EditorTools
                         p.FindProperty("markerOffset").vector3Value = new Vector3(0f, 0.15f, 0.25f);
                         p.FindProperty("markerScale").vector3Value = new Vector3(0.3f, 0.3f, 0.3f);
                     }),
-                Mutation("MU_LeapLegs", "Kaki Lompat", "Biaya gerak alien x0.65 (jangkauan jauh lebih luas).", new Color(1f, 0.6f, 0.2f),
+                Mutation("MU_LeapLegs", "Leap Legs", "Alien move cost x0.65 (much longer reach).", new Color(1f, 0.6f, 0.2f),
                     PlayerTactic.ShortRange, p =>
                     {
                         p.FindProperty("moveCostMultiplier").floatValue = 0.65f;
@@ -78,7 +78,7 @@ namespace TurnBasedTactics.EditorTools
                         p.FindProperty("markerOffset").vector3Value = new Vector3(0f, -0.75f, -0.2f);
                         p.FindProperty("markerScale").vector3Value = new Vector3(0.7f, 0.25f, 0.35f);
                     }),
-                Mutation("MU_BlastPlating", "Pelat Anti-Ledakan", "Damage ledakan ke alien x0.5, +3 armor semua bagian.", new Color(0.6f, 0.6f, 0.65f),
+                Mutation("MU_BlastPlating", "Blast Plating", "Blast damage to aliens x0.5, +3 armor on all parts.", new Color(0.6f, 0.6f, 0.65f),
                     PlayerTactic.Explosive, p =>
                     {
                         p.FindProperty("resistedTypes").intValue = (int)DamageTypes.ToMask(DamageType.Explosive);
@@ -88,7 +88,7 @@ namespace TurnBasedTactics.EditorTools
                         p.FindProperty("markerOffset").vector3Value = new Vector3(0f, 0.25f, 0.25f);
                         p.FindProperty("markerScale").vector3Value = new Vector3(0.7f, 0.5f, 0.15f);
                     }),
-                Mutation("MU_FireGland", "Kelenjar Tahan Api", "Damage api & terbakar ke alien x0.3.", new Color(1f, 0.25f, 0.1f),
+                Mutation("MU_FireGland", "Fire Gland", "Fire and burn damage to aliens x0.3.", new Color(1f, 0.25f, 0.1f),
                     PlayerTactic.Fire, p =>
                     {
                         p.FindProperty("resistedTypes").intValue = (int)DamageTypes.ToMask(DamageType.Fire);

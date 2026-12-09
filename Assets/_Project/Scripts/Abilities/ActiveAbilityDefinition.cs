@@ -82,7 +82,7 @@ namespace TurnBasedTactics.Abilities
             LevelGrid grid = LevelGrid.Instance;
             if (grid == null || !grid.IsValidGridPosition(tile))
             {
-                reason = "Di luar peta";
+                reason = "Outside the map";
                 return false;
             }
 
@@ -90,7 +90,7 @@ namespace TurnBasedTactics.Abilities
             {
                 if (tile != user.GridPosition)
                 {
-                    reason = "Skill ini untuk diri sendiri";
+                    reason = "This skill targets yourself";
                     return false;
                 }
 
@@ -99,7 +99,7 @@ namespace TurnBasedTactics.Abilities
 
             if (AbilityUtil.TileDistance(user.GridPosition, tile) > rangeTiles + 0.01f)
             {
-                reason = $"Terlalu jauh (maks {rangeTiles:0.#} tile)";
+                reason = $"Too far (max {rangeTiles:0.#} tiles)";
                 return false;
             }
 
@@ -109,7 +109,7 @@ namespace TurnBasedTactics.Abilities
                 case AbilityTargeting.EnemyUnit:
                     if (!AbilityUtil.CanTarget(user, occupant))
                     {
-                        reason = "Pilih unit musuh yang terlihat";
+                        reason = "Pick a visible enemy";
                         return false;
                     }
 
@@ -117,7 +117,7 @@ namespace TurnBasedTactics.Abilities
                 case AbilityTargeting.AllyUnit:
                     if (occupant == null || occupant.IsDead || occupant.IsEnemy != user.IsEnemy)
                     {
-                        reason = "Pilih unit kawan";
+                        reason = "Pick an ally";
                         return false;
                     }
 
@@ -126,7 +126,7 @@ namespace TurnBasedTactics.Abilities
 
             if (requiresLineOfSight && occupant != null && occupant != user && !AbilityUtil.HasLineOfSight(user, occupant))
             {
-                reason = "Tidak terlihat (LoS)";
+                reason = "Not visible (LoS)";
                 return false;
             }
 

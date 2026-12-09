@@ -98,31 +98,31 @@ namespace TurnBasedTactics.EditorTools
             BodyPlanDefinition bodyPlan = AssetDatabase.LoadAssetAtPath<BodyPlanDefinition>(BodyPlanPath);
 
             // ---------------- Status effect ----------------
-            StatusEffectDefinition panic = Status("SE_Panic", "Panik", "PANIK", new Color(0.9f, 0.8f, 0.2f), 1, s =>
+            StatusEffectDefinition panic = Status("SE_Panic", "Panic", "PANIC", new Color(0.9f, 0.8f, 0.2f), 1, s =>
             {
                 s.Bool("isMental", true);
                 s.Int("actionPointPenalty", 2);
                 s.Bool("blocksAttacks", true);
             });
-            StatusEffectDefinition burn = Status("SE_Burn", "Terbakar", "BURN", new Color(1f, 0.45f, 0.1f), 2, s =>
+            StatusEffectDefinition burn = Status("SE_Burn", "Burning", "BURN", new Color(1f, 0.45f, 0.1f), 2, s =>
             {
                 s.Int("damagePerTurn", 10);
                 s.Enum("damageType", (int)DamageType.Fire);
                 s.Ref("triggeredStatus", panic);
                 s.Float("triggeredChance", 0.3f);
             });
-            StatusEffectDefinition acid = Status("SE_Acid", "Asam", "ACID", new Color(0.55f, 1f, 0.15f), 2, s =>
+            StatusEffectDefinition acid = Status("SE_Acid", "Acid", "ACID", new Color(0.55f, 1f, 0.15f), 2, s =>
             {
                 s.Int("damagePerTurn", 5);
                 s.Enum("damageType", (int)DamageType.Acid);
                 s.Int("armorShredPerTurn", 3);
             });
-            StatusEffectDefinition poison = Status("SE_Poison", "Racun", "RACUN", new Color(0.6f, 0.3f, 0.85f), 2, s =>
+            StatusEffectDefinition poison = Status("SE_Poison", "Poison", "POISON", new Color(0.6f, 0.3f, 0.85f), 2, s =>
             {
                 s.Int("damagePerTurn", 10);
                 s.Enum("damageType", (int)DamageType.Poison);
             });
-            StatusEffectDefinition bleed = Status("SE_Bleed", "Pendarahan", "BLEED", new Color(0.8f, 0.05f, 0.1f), 3, s =>
+            StatusEffectDefinition bleed = Status("SE_Bleed", "Bleeding", "BLEED", new Color(0.8f, 0.05f, 0.1f), 3, s =>
             {
                 s.Int("damagePerTurn", 8);
                 s.Enum("damageType", (int)DamageType.Bleed);
@@ -133,22 +133,22 @@ namespace TurnBasedTactics.EditorTools
                 s.Bool("grantsStealth", true);
                 s.Bool("consumedOnAttack", true);
             });
-            StatusEffectDefinition mindControl = Status("SE_MindControl", "Dikendalikan", "MC", new Color(0.85f, 0.35f, 1f), 0, s =>
+            StatusEffectDefinition mindControl = Status("SE_MindControl", "Mind Controlled", "MC", new Color(0.85f, 0.35f, 1f), 0, s =>
             {
                 s.Bool("isMental", true);
                 s.Bool("mindControl", true);
             });
-            StatusEffectDefinition intimidated = Status("SE_Intimidated", "Gentar", "GENTAR", new Color(0.7f, 0.6f, 0.45f), 1, s =>
+            StatusEffectDefinition intimidated = Status("SE_Intimidated", "Shaken", "SHAKEN", new Color(0.7f, 0.6f, 0.45f), 1, s =>
             {
                 s.Bool("isMental", true);
                 s.Int("actionPointPenalty", 2);
                 s.Float("outgoingDamageMultiplier", 0.85f);
             });
-            StatusEffectDefinition stun = Status("SE_Stun", "Pingsan", "STUN", new Color(1f, 1f, 0.4f), 1, s =>
+            StatusEffectDefinition stun = Status("SE_Stun", "Stunned", "STUN", new Color(1f, 1f, 0.4f), 1, s =>
             {
                 s.Int("actionPointPenalty", 3);
             });
-            StatusEffectDefinition marked = Status("SE_Marked", "Ditandai", "MARK", new Color(1f, 0.25f, 0.25f), 1, s =>
+            StatusEffectDefinition marked = Status("SE_Marked", "Marked", "MARK", new Color(1f, 0.25f, 0.25f), 1, s =>
             {
                 s.Float("incomingDamageMultiplier", 1.5f);
             });
@@ -159,7 +159,7 @@ namespace TurnBasedTactics.EditorTools
                 s.Float("spreadMultiplier", 0.6f);
                 s.Bool("consumedOnAttack", true);
             });
-            StatusEffectDefinition dazed = Status("SE_Dazed", "Lemas", "LEMAS", new Color(0.6f, 0.6f, 0.6f), 1, s =>
+            StatusEffectDefinition dazed = Status("SE_Dazed", "Dazed", "DAZED", new Color(0.6f, 0.6f, 0.6f), 1, s =>
             {
                 s.Int("actionPointPenalty", 2);
             });
@@ -175,7 +175,7 @@ namespace TurnBasedTactics.EditorTools
                 s.Bool("armorBreakOnHit", true);
                 s.Bool("consumedOnAttack", true);
             });
-            StatusEffectDefinition hazardImmunity = Status("SE_HazardImmunity", "Kebal Hazard", "KEBAL", new Color(0.3f, 1f, 0.7f), 2, s =>
+            StatusEffectDefinition hazardImmunity = Status("SE_HazardImmunity", "Hazard Immune", "IMMUNE", new Color(0.3f, 1f, 0.7f), 2, s =>
             {
                 s.Bool("isHarmful", false);
                 s.Enum("immunities", (int)(DamageTypeMask.Fire | DamageTypeMask.Acid | DamageTypeMask.Poison));
@@ -201,26 +201,26 @@ namespace TurnBasedTactics.EditorTools
             UnitDefinition decoyUnit = UnitDef("UD_Decoy", "Decoy", 35, null, null, null, 1, 1, true, 3f);
 
             // ---------------- Skill: Vanguard (Assault) ----------------
-            var dash = Active<MoveAbility>("AB_Dash", "Dash", "DASH", "Lari cepat sampai 4 tile (1 AP).", new Color(0.95f, 0.65f, 0.2f),
+            var dash = Active<MoveAbility>("AB_Dash", "Dash", "DASH", "Sprint up to 4 tiles (1 AP).", new Color(0.95f, 0.65f, 0.2f),
                 1, 2, AbilityTargeting.Tile, 4f, 0f, false, false, s => s.Bool("isJump", false));
             var rapid = Active<SelfBuffAbility>("AB_RapidClearance", "Rapid Clearance", "RAPID\nCLEAR",
-                "0 AP: giliran ini, setiap kill mengembalikan 2 AP.", new Color(0.9f, 0.55f, 0.15f),
+                "0 AP: this turn, every kill refunds 2 AP.", new Color(0.9f, 0.55f, 0.15f),
                 0, 3, AbilityTargeting.Self, 0f, 0f, false, false, s =>
                 {
                     s.Ref("status", rapidClearance);
                     s.Enum("aiRule", (int)SelfBuffAIRule.KillSecure);
                 });
-            var returnFire = Passive<ReturnFirePassive>("PA_ReturnFire", "Return Fire", "Membalas tembak sekali per fase lawan saat ditembak.", null);
+            var returnFire = Passive<ReturnFirePassive>("PA_ReturnFire", "Return Fire", "Shoots back once per enemy phase when fired upon.", null);
 
             // ---------------- Juggernaut (Heavy) ----------------
-            var jetJump = Active<MoveAbility>("AB_JetJump", "Jet Jump", "JET\nJUMP", "Lompat jet ke tile sampai 5 tile, melewati penghalang.",
+            var jetJump = Active<MoveAbility>("AB_JetJump", "Jet Jump", "JET\nJUMP", "Jet-jump up to 5 tiles, clearing obstacles.",
                 new Color(0.4f, 0.55f, 0.85f), 2, 2, AbilityTargeting.Tile, 5f, 0f, false, false, s =>
                 {
                     s.Bool("isJump", true);
                     s.Float("jumpHeight", 4f);
                     s.Float("jumpDuration", 0.7f);
                 });
-            var warCry = Active<AreaAbility>("AB_WarCry", "War Cry", "WAR\nCRY", "Musuh dalam 3 tile: Gentar (-2 AP, damage -15%).",
+            var warCry = Active<AreaAbility>("AB_WarCry", "War Cry", "WAR\nCRY", "Enemies within 3 tiles: Shaken (-2 AP, -15% damage).",
                 new Color(0.75f, 0.45f, 0.3f), 1, 3, AbilityTargeting.Self, 0f, 3f, false, true, s =>
                 {
                     s.Int("damage", 0);
@@ -229,48 +229,48 @@ namespace TurnBasedTactics.EditorTools
                     s.Bool("lobProjectile", false);
                     s.Color("vfxColor", new Color(0.9f, 0.6f, 0.3f, 0.5f));
                 });
-            var bash = Active<MeleeAbility>("AB_Bash", "Bash", "BASH", "Pukulan 50 + Pingsan (-3 AP).", new Color(0.7f, 0.4f, 0.25f),
+            var bash = Active<MeleeAbility>("AB_Bash", "Bash", "BASH", "50 damage strike + Stun (-3 AP).", new Color(0.7f, 0.4f, 0.25f),
                 1, 2, AbilityTargeting.EnemyUnit, 1.5f, 0f, false, true, s =>
                 {
                     s.Int("damage", 50);
                     s.Enum("hitPart", (int)BodyPartType.Torso);
                     s.Ref("statusOnHit", stun);
                 });
-            var brawler = Passive<BrawlerPassive>("PA_Brawler", "Brawler", "Melee +25% dan membuka skill Bash.", new AbilityDefinition[] { bash });
+            var brawler = Passive<BrawlerPassive>("PA_Brawler", "Brawler", "Melee +25% and unlocks the Bash skill.", new AbilityDefinition[] { bash });
 
             // ---------------- Marksman (Sniper) ----------------
-            var quickAimAb = Active<SelfBuffAbility>("AB_QuickAim", "Quick Aim", "QUICK\nAIM", "0 AP: tembakan berikut -1 AP & spread x0.6.",
+            var quickAimAb = Active<SelfBuffAbility>("AB_QuickAim", "Quick Aim", "QUICK\nAIM", "0 AP: next shot costs -1 AP with spread x0.6.",
                 new Color(0.35f, 0.8f, 0.95f), 0, 2, AbilityTargeting.Self, 0f, 0f, false, false, s =>
                 {
                     s.Ref("status", quickAim);
                     s.Enum("aiRule", (int)SelfBuffAIRule.BeforeShot);
                 });
-            var markAb = Active<TargetUnitAbility>("AB_MarkForDeath", "Marked for Death", "MARK", "Target menerima damage x1.5 sampai giliranmu berikut.",
+            var markAb = Active<TargetUnitAbility>("AB_MarkForDeath", "Marked for Death", "MARK", "Target takes x1.5 damage until your next turn.",
                 new Color(0.9f, 0.25f, 0.25f), 1, 3, AbilityTargeting.EnemyUnit, 12f, 0f, true, true, s =>
                 {
                     s.Ref("status", marked);
                     s.Enum("aiRule", (int)TargetUnitAIRule.MarkTarget);
                 });
-            var marksman = Passive<MasterMarksmanPassive>("PA_MasterMarksman", "Master Marksman", "Tidak bergerak: spread x0.6, damage x1.25.", null);
+            var marksman = Passive<MasterMarksmanPassive>("PA_MasterMarksman", "Master Marksman", "If stationary: spread x0.6, damage x1.25.", null);
 
             // ---------------- Shock Trooper (Berserker) ----------------
-            var adrenalineAb = Active<SelfBuffAbility>("AB_Adrenaline", "Adrenaline Rush", "ADRENA\nLINE",
-                "0 AP: semua aksi 1 AP giliran ini; giliran berikut Lemas (-2 AP).", new Color(0.95f, 0.3f, 0.45f),
+            var adrenalineAb = Active<SelfBuffAbility>("AB_Adrenaline", "Adrenaline Rush", "ADRENALINE",
+                "0 AP: all actions cost 1 AP this turn; Dazed next turn (-2 AP).", new Color(0.95f, 0.3f, 0.45f),
                 0, 4, AbilityTargeting.Self, 0f, 0f, false, false, s =>
                 {
                     s.Ref("status", adrenaline);
                     s.Enum("aiRule", (int)SelfBuffAIRule.ActionBurst);
                 });
-            var armorBreakAb = Active<SelfBuffAbility>("AB_ArmorBreak", "Armor Break", "ARMOR\nBREAK", "Serangan berikut mengabaikan armor.",
+            var armorBreakAb = Active<SelfBuffAbility>("AB_ArmorBreak", "Armor Break", "ARMOR\nBREAK", "Next attack ignores armor.",
                 new Color(0.95f, 0.55f, 0.2f), 1, 2, AbilityTargeting.Self, 0f, 0f, false, false, s =>
                 {
                     s.Ref("status", armorBreak);
                     s.Enum("aiRule", (int)SelfBuffAIRule.ArmorBreak);
                 });
-            var bloodlust = Passive<BloodlustPassive>("PA_Bloodlust", "Bloodlust", "Makin terluka makin kuat & cepat.", null);
+            var bloodlust = Passive<BloodlustPassive>("PA_Bloodlust", "Bloodlust", "The more wounded, the stronger and faster.", null);
 
             // ---------------- Combat Engineer (Technician) ----------------
-            var repairAb = Active<TargetUnitAbility>("AB_FieldRepair", "Field Repair", "REPAIR", "Kawan sebelah: +30 HP, pulihkan bagian tubuh hancur.",
+            var repairAb = Active<TargetUnitAbility>("AB_FieldRepair", "Field Repair", "REPAIR", "Adjacent ally: +30 HP, restores disabled body parts.",
                 new Color(0.3f, 0.85f, 0.45f), 2, 2, AbilityTargeting.AllyUnit, 1.5f, 0f, false, false, s =>
                 {
                     s.Int("healAmount", 30);
@@ -279,7 +279,7 @@ namespace TurnBasedTactics.EditorTools
                     s.Enum("aiRule", (int)TargetUnitAIRule.Repair);
                     s.Color("beamColor", new Color(0.3f, 1f, 0.5f, 0.9f));
                 });
-            var turretAb = Active<DeployAbility>("AB_AutoTurret", "Auto-Turret", "TURRET", "Pasang turret 3 giliran: tembak otomatis + Overwatch.",
+            var turretAb = Active<DeployAbility>("AB_AutoTurret", "Auto-Turret", "TURRET", "Deploys a turret for 3 turns: auto-fire + Overwatch.",
                 new Color(0.4f, 0.75f, 0.9f), 2, 4, AbilityTargeting.Tile, 1.5f, 0f, false, false, s =>
                 {
                     s.Enum("kind", (int)DeployKind.Turret);
@@ -287,21 +287,21 @@ namespace TurnBasedTactics.EditorTools
                     s.Int("lifetimeTurns", 3);
                     s.Int("maxActive", 1);
                 });
-            var reinforcement = Passive<AuraArmorPassive>("PA_ElectricReinforcement", "Electric Reinforcement", "Kawan dalam 2 tile +5 armor.", null, s =>
+            var reinforcement = Passive<AuraArmorPassive>("PA_ElectricReinforcement", "Electric Reinforcement", "Allies within 2 tiles gain +5 armor.", null, s =>
             {
                 s.Float("radiusTiles", 2f);
                 s.Int("armorBonus", 5);
             });
 
             // ---------------- Shadow Recon (Infiltrator) ----------------
-            var vanishAb = Active<SelfBuffAbility>("AB_Vanish", "Vanish", "VANISH", "Di balik cover: Stealth sampai menyerang (tidak bisa dibidik/Overwatch).",
+            var vanishAb = Active<SelfBuffAbility>("AB_Vanish", "Vanish", "VANISH", "Behind cover: Stealth until attacking (cannot be targeted or overwatched).",
                 new Color(0.45f, 0.5f, 0.8f), 1, 3, AbilityTargeting.Self, 0f, 0f, false, false, s =>
                 {
                     s.Ref("status", stealth);
                     s.Bool("requiresCover", true);
                     s.Enum("aiRule", (int)SelfBuffAIRule.Stealth);
                 });
-            var decoyAb = Active<DeployAbility>("AB_Decoy", "Decoy", "DECOY", "Hologram 2 giliran yang memancing tembakan & Overwatch musuh.",
+            var decoyAb = Active<DeployAbility>("AB_Decoy", "Decoy", "DECOY", "2-turn hologram that draws enemy fire and Overwatch.",
                 new Color(0.45f, 0.9f, 1f), 1, 3, AbilityTargeting.Tile, 5f, 0f, false, false, s =>
                 {
                     s.Enum("kind", (int)DeployKind.Decoy);
@@ -309,10 +309,10 @@ namespace TurnBasedTactics.EditorTools
                     s.Int("lifetimeTurns", 2);
                     s.Int("maxActive", 1);
                 });
-            var sneak = Passive<SneakAttackPassive>("PA_SneakAttack", "Sneak Attack", "Serangan dari Stealth: damage x2.", null);
+            var sneak = Passive<SneakAttackPassive>("PA_SneakAttack", "Sneak Attack", "Attacks from Stealth deal x2 damage.", null);
 
             // ---------------- Hazard Specialist (Pyromancer) ----------------
-            var barrageAb = Active<AreaAbility>("AB_Barrage", "Barrage", "BARRAGE", "15 damage api radius 1; tile api & asam 2 ronde.",
+            var barrageAb = Active<AreaAbility>("AB_Barrage", "Barrage", "BARRAGE", "15 fire damage in radius 1; fire and acid tiles for 2 rounds.",
                 new Color(1f, 0.45f, 0.1f), 2, 3, AbilityTargeting.Tile, 7f, 1f, false, true, s =>
                 {
                     s.Int("damage", 15);
@@ -324,14 +324,14 @@ namespace TurnBasedTactics.EditorTools
                     s.Bool("lobProjectile", true);
                     s.Color("vfxColor", new Color(1f, 0.45f, 0.1f, 0.6f));
                 });
-            var immunityAb = Active<SelfBuffAbility>("AB_HazardImmunity", "Hazard Immunity", "KEBAL\nHAZARD", "Kebal api/asam/racun 2 giliran + bersihkan efeknya.",
+            var immunityAb = Active<SelfBuffAbility>("AB_HazardImmunity", "Hazard Immunity", "HAZARD\nIMMUNE", "Immune to fire/acid/poison for 2 turns and cleanses them.",
                 new Color(0.3f, 0.95f, 0.65f), 1, 3, AbilityTargeting.Self, 0f, 0f, false, false, s =>
                 {
                     s.Ref("status", hazardImmunity);
                     s.Enum("cleanse", (int)(DamageTypeMask.Fire | DamageTypeMask.Acid | DamageTypeMask.Poison));
                     s.Enum("aiRule", (int)SelfBuffAIRule.HazardCleanse);
                 });
-            var toxic = Passive<ToxicPayloadPassive>("PA_ToxicPayload", "Toxic Payload", "Serangan 35%: Racun atau Pendarahan.", null, s =>
+            var toxic = Passive<ToxicPayloadPassive>("PA_ToxicPayload", "Toxic Payload", "Attacks have a 35% chance to inflict Poison or Bleeding.", null, s =>
             {
                 s.Float("chance", 0.35f);
                 s.Ref("poison", poison);
@@ -339,7 +339,7 @@ namespace TurnBasedTactics.EditorTools
             });
 
             // ---------------- Ordnance Expert (Grenadier) ----------------
-            var clusterAb = Active<AreaAbility>("AB_ClusterBomb", "Cluster Bomb", "CLUSTER", "30 ledakan radius 2, menghancurkan cover.",
+            var clusterAb = Active<AreaAbility>("AB_ClusterBomb", "Cluster Bomb", "CLUSTER", "30 blast damage in radius 2, destroys cover.",
                 new Color(0.9f, 0.4f, 0.15f), 2, 4, AbilityTargeting.Tile, 8f, 2f, false, true, s =>
                 {
                     s.Int("damage", 30);
@@ -349,7 +349,7 @@ namespace TurnBasedTactics.EditorTools
                     s.Float("destroyCoverRadiusTiles", 1f);
                     s.Bool("lobProjectile", true);
                 });
-            var shredderAb = Active<AreaAbility>("AB_ShredderRound", "Shredder Round", "SHRED", "15 ledakan radius 1.5 + kurangi armor 10.",
+            var shredderAb = Active<AreaAbility>("AB_ShredderRound", "Shredder Round", "SHRED", "15 blast damage in radius 1.5 and -10 armor.",
                 new Color(0.8f, 0.6f, 0.2f), 2, 2, AbilityTargeting.Tile, 8f, 1.5f, false, true, s =>
                 {
                     s.Int("damage", 15);
@@ -358,7 +358,7 @@ namespace TurnBasedTactics.EditorTools
                     s.Int("armorShred", 10);
                     s.Bool("lobProjectile", true);
                 });
-            var pockets = Passive<ExtraPocketsPassive>("PA_ExtraPockets", "Extra Pockets", "+1 granat; granat -1 AP.", null, s =>
+            var pockets = Passive<ExtraPocketsPassive>("PA_ExtraPockets", "Extra Pockets", "+1 grenade; grenades cost -1 AP.", null, s =>
             {
                 s.Ref("bonusItem", grenade);
                 s.Int("bonusCount", 1);
@@ -366,7 +366,7 @@ namespace TurnBasedTactics.EditorTools
             });
 
             // ---------------- Mind Controller (Psionic) ----------------
-            var crushAb = Active<AreaAbility>("AB_MindCrush", "Mind Crush", "MIND\nCRUSH", "30 damage psikis radius 1, menembus armor.",
+            var crushAb = Active<AreaAbility>("AB_MindCrush", "Mind Crush", "MIND\nCRUSH", "30 psychic damage in radius 1, ignores armor.",
                 new Color(0.75f, 0.35f, 1f), 2, 3, AbilityTargeting.Tile, 8f, 1f, false, true, s =>
                 {
                     s.Int("damage", 30);
@@ -376,26 +376,26 @@ namespace TurnBasedTactics.EditorTools
                     s.Bool("lobProjectile", false);
                     s.Color("vfxColor", new Color(0.75f, 0.35f, 1f, 0.6f));
                 });
-            var controlAb = Active<TargetUnitAbility>("AB_MindControl", "Mind Control", "MIND\nCTRL", "Kendalikan musuh sampai awal giliranmu berikut.",
+            var controlAb = Active<TargetUnitAbility>("AB_MindControl", "Mind Control", "MIND\nCTRL", "Control an enemy until the start of your next turn.",
                 new Color(0.85f, 0.3f, 0.95f), 3, 5, AbilityTargeting.EnemyUnit, 8f, 0f, true, true, s =>
                 {
                     s.Ref("status", mindControl);
                     s.Enum("aiRule", (int)TargetUnitAIRule.MindControl);
                     s.Color("beamColor", new Color(0.85f, 0.35f, 1f, 0.9f));
                 });
-            var ward = Passive<PsychicWardPassive>("PA_PsychicWard", "Psychic Ward", "Kawan dalam 3 tile kebal efek mental.", null, s => s.Float("radiusTiles", 3f));
+            var ward = Passive<PsychicWardPassive>("PA_PsychicWard", "Psychic Ward", "Allies within 3 tiles are immune to mental effects.", null, s => s.Float("radiusTiles", 3f));
 
             // ---------------- Bastion (Shieldbearer) ----------------
-            var bulwarkAb = Active<DeployAbility>("AB_Bulwark", "Deploy Bulwark", "BULWARK", "Dinding perisai Full Cover di sisi pilihan sampai giliran berikut.",
+            var bulwarkAb = Active<DeployAbility>("AB_Bulwark", "Deploy Bulwark", "BULWARK", "Shield wall (Full Cover) on the chosen side until next turn.",
                 new Color(0.4f, 0.7f, 0.95f), 1, 2, AbilityTargeting.Tile, 1f, 0f, false, false, s => s.Enum("kind", (int)DeployKind.Bulwark));
-            var shieldBashAb = Active<MeleeAbility>("AB_ShieldBash", "Shield Bash", "SHIELD\nBASH", "25 damage, dorong 2 tile, batalkan Overwatch.",
+            var shieldBashAb = Active<MeleeAbility>("AB_ShieldBash", "Shield Bash", "SHIELD\nBASH", "25 damage, knocks back 2 tiles, cancels Overwatch.",
                 new Color(0.5f, 0.65f, 0.85f), 1, 2, AbilityTargeting.EnemyUnit, 1.5f, 0f, false, true, s =>
                 {
                     s.Int("damage", 25);
                     s.Int("knockbackTiles", 2);
                     s.Bool("cancelsOverwatch", true);
                 });
-            var phalanx = Passive<PhalanxPassive>("PA_Phalanx", "Phalanx", "Serangan dari depan (60°) damage x0.5.", null);
+            var phalanx = Passive<PhalanxPassive>("PA_Phalanx", "Phalanx", "Frontal attacks (60°) deal x0.5 damage.", null);
 
             // ---------------- Kelas ----------------
             UnitClassDefinition vanguard = Class("UC_Vanguard", "Vanguard", "Assault", new Color(0.95f, 0.6f, 0.15f), new ArmorProfile(2, 4, 2, 2), dash, rapid, returnFire);
@@ -720,7 +720,7 @@ namespace TurnBasedTactics.EditorTools
             Props p = new Props(asset);
             p.Str("displayName", displayName);
             p.Str("roleName", role);
-            p.Str("description", $"{role}: {active1.DisplayName}, {active2.DisplayName}, pasif {passive.DisplayName}.");
+            p.Str("description", $"{role}: {active1.DisplayName}, {active2.DisplayName}, passive {passive.DisplayName}.");
             p.Color("color", color);
             SerializedProperty armorProperty = p.Property("armor");
             armorProperty.FindPropertyRelative("head").intValue = armor.head;

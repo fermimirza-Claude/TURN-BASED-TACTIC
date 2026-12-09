@@ -73,16 +73,16 @@ namespace TurnBasedTactics.Abilities
             builder.Append(DisplayName).Append(": ");
             if (hitBuffer.Count == 0)
             {
-                builder.Append("tidak ada unit");
+                builder.Append("no units");
             }
 
             for (int i = 0; i < hitBuffer.Count; i++)
             {
                 if (i > 0) builder.Append(", ");
                 Unit unit = hitBuffer[i];
-                builder.Append(unit.name);
+                builder.Append(unit.ClassName);
                 if (damage > 0) builder.Append(" -").Append(damage);
-                if (unit.IsEnemy == user.IsEnemy) builder.Append(" (KAWAN!)");
+                if (unit.IsEnemy == user.IsEnemy) builder.Append(" (ALLY!)");
             }
 
             if (destroyCoverRadiusTiles > 0f) builder.Append(" | hancurkan cover");
@@ -222,9 +222,9 @@ namespace TurnBasedTactics.Abilities
             }
 
             StringBuilder summary = new StringBuilder(96);
-            summary.Append(user.name).Append(' ').Append(DisplayName).Append(": ").Append(hits).Append(" unit kena");
+            summary.Append(user.ClassName).Append(' ').Append(DisplayName).Append(": ").Append(hits).Append(" units hit");
             if (statuses > 0 && statusToOpponents != null) summary.Append(", ").Append(statuses).Append("x ").Append(statusToOpponents.DisplayName);
-            if (destroyed > 0) summary.Append(", ").Append(destroyed).Append(" cover hancur");
+            if (destroyed > 0) summary.Append(", ").Append(destroyed).Append(" cover destroyed");
             if (hazards > 0) summary.Append(", ").Append(hazards).Append(" tile hazard");
             if (armorShred > 0) summary.Append(", armor -").Append(armorShred);
             context.Summary = summary.ToString();

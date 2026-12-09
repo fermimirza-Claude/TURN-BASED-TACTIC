@@ -161,13 +161,13 @@ namespace TurnBasedTactics.Combat
 
             if (unit.Abilities != null && !unit.Abilities.CanAttack)
             {
-                reason = "Panik: tidak bisa menembak";
+                reason = "Panicked: cannot shoot";
                 return false;
             }
 
             if (!unit.CanSpendActionPoints(unit.ShotCost))
             {
-                reason = $"AP tidak cukup untuk menembak ({unit.ShotCost} AP)";
+                reason = $"Not enough AP to shoot ({unit.ShotCost} AP)";
                 return false;
             }
 
@@ -351,7 +351,7 @@ namespace TurnBasedTactics.Combat
                 projectileMask, burstResult, HandleProjectileHit);
 
             Debug.Log($"[FreeAim] {shooter.name} menembak {burstResult.Fired} peluru: {burstResult.OnTarget} kena '{target.name}'.");
-            infoText = $"{burstResult.OnTarget} dari {burstResult.Fired} peluru kena";
+            infoText = $"{burstResult.OnTarget} of {burstResult.Fired} rounds hit";
             OnAimTextChanged?.Invoke();
             OnShotResolved?.Invoke(burstResult.OnTarget, burstResult.Fired);
 
@@ -452,10 +452,10 @@ namespace TurnBasedTactics.Combat
             float spreadMultiplier = (shooter.Limbs != null ? shooter.Limbs.SpreadMultiplier : 1f) * shooter.ExternalSpreadMultiplier;
             textBuilder.Clear();
             textBuilder.Append(weapon.DisplayName).Append(": ").Append(weapon.BulletsPerShot).Append(" x ")
-                .Append(weapon.DamagePerBullet).Append(" dmg  |  Perkiraan kena: ").Append(estimatedHitPercent).Append('%');
+                .Append(weapon.DamagePerBullet).Append(" dmg  |  Est. hit: ").Append(estimatedHitPercent).Append('%');
             if (spreadMultiplier > 1.001f)
             {
-                textBuilder.Append("  |  Spread x").Append(spreadMultiplier.ToString("0.##")).Append(" (luka)");
+                textBuilder.Append("  |  Spread x").Append(spreadMultiplier.ToString("0.##")).Append(" (wounded)");
             }
 
             infoText = textBuilder.ToString();
@@ -463,7 +463,7 @@ namespace TurnBasedTactics.Combat
             textBuilder.Clear();
             if (target != null && target.Limbs != null && target.Limbs.TryGetPart(aimedCollider, out BodyPart aimedPart))
             {
-                textBuilder.Append("Bidik: ").Append(BodyPartTypes.DisplayName(aimedPart.PartType)).Append("   ");
+                textBuilder.Append("Aim: ").Append(BodyPartTypes.DisplayName(aimedPart.PartType)).Append("   ");
             }
 
             int total = sampleOffsets.Length;
@@ -504,7 +504,7 @@ namespace TurnBasedTactics.Combat
                 textBuilder.Append(BodyPartTypes.DisplayName(type)).Append(": ");
                 if (limbs.IsDisabled(type))
                 {
-                    textBuilder.Append("HANCUR");
+                    textBuilder.Append("DISABLED");
                 }
                 else
                 {
@@ -562,7 +562,7 @@ namespace TurnBasedTactics.Combat
                 Fire();
             }
 
-            if (GUI.Button(cancelRect, "BATAL", buttonStyle))
+            if (GUI.Button(cancelRect, "CANCEL", buttonStyle))
             {
                 Cancel();
             }

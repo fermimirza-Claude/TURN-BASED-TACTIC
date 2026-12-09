@@ -126,7 +126,7 @@ namespace TurnBasedTactics.Combat
 
             if (unit.Abilities != null && !unit.Abilities.CanAttack)
             {
-                reason = "Panik: tidak bisa siaga";
+                reason = "Panicked: cannot overwatch";
                 return false;
             }
 

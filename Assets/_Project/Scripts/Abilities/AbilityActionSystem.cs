@@ -148,7 +148,7 @@ namespace TurnBasedTactics.Abilities
             OnTargetingStarted?.Invoke(user, slot);
             if (rangeTiles.Count == 0)
             {
-                SetPreviewText($"{ability.DisplayName}: tidak ada sasaran valid", false);
+                SetPreviewText($"{ability.DisplayName}: no valid target", false);
             }
             else
             {
@@ -256,7 +256,7 @@ namespace TurnBasedTactics.Abilities
 
             ability.CollectAffectedTiles(user, tile, areaTiles);
             RefreshOverlay();
-            string verb = ability.Targeting == AbilityTargeting.Self ? "PAKAI" : "tap lagi / PAKAI";
+            string verb = ability.Targeting == AbilityTargeting.Self ? "USE" : "tap again / USE";
             SetPreviewText($"{ability.DescribePreview(user, tile)}  -  {verb}", true);
         }
 

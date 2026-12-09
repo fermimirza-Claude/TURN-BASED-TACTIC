@@ -21,6 +21,6 @@ namespace TurnBasedTactics.Abilities
             return stealthDamageMultiplier;
         }
 
-        public override string GetStatusText(UnitAbilities owner) => owner.IsStealthed ? "Sneak Attack x2 siap" : string.Empty;
+        public override string GetStatusText(UnitAbilities owner) => owner.IsStealthed ? "Sneak Attack x2 ready" : string.Empty;
     }
 }

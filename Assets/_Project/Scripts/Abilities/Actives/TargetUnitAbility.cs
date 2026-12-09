@@ -46,13 +46,13 @@ namespace TurnBasedTactics.Abilities
             Unit target = LevelGrid.Instance.GetOccupant(tile) as Unit;
             if (status != null && status.MindControl && (target == null || target.IsDeployable || target.IsMindControlled))
             {
-                reason = "Tidak bisa dikendalikan";
+                reason = "Cannot be controlled";
                 return false;
             }
 
             if (target != null && status != null && !status.RefreshOnReapply && target.Abilities.HasStatus(status))
             {
-                reason = $"Sudah {status.DisplayName}";
+                reason = $"Already {status.DisplayName}";
                 return false;
             }
 
@@ -70,10 +70,10 @@ namespace TurnBasedTactics.Abilities
             if (restoreDisabledFraction > 0f || healAmount > 0)
             {
                 int broken = target.Limbs != null ? target.Limbs.DisabledPartCount : 0;
-                return $"{DisplayName} → {target.name}: +{Mathf.Min(healAmount, target.MaxHitPoints - target.HitPoints)} HP, pulihkan {broken} bagian tubuh";
+                return $"{DisplayName} → {target.ClassName}: +{Mathf.Min(healAmount, target.MaxHitPoints - target.HitPoints)} HP, restores {broken} body parts";
             }
 
-            return $"{DisplayName} → {target.name} ({target.ClassName}, {target.HitPoints} HP)";
+            return $"{DisplayName} → {target.ClassName} ({target.HitPoints} HP)";
         }
 
         public override IEnumerator Execute(AbilityContext context)
@@ -114,13 +114,13 @@ namespace TurnBasedTactics.Abilities
 
             if (healAmount > 0 || restoreDisabledFraction > 0f)
             {
-                context.Summary = $"{user.name} {DisplayName} → {target.name}: +{healed} HP, {restored} bagian tubuh pulih";
+                context.Summary = $"{user.ClassName} {DisplayName} → {target.ClassName}: +{healed} HP, {restored} body parts restored";
             }
             else
             {
                 context.Summary = applied
-                    ? $"{user.name} {DisplayName} → {target.name} ({status.DisplayName})"
-                    : $"{user.name} {DisplayName} → {target.name}: DITOLAK (imun / Psychic Ward)";
+                    ? $"{user.ClassName} {DisplayName} → {target.ClassName} ({status.DisplayName})"
+                    : $"{user.ClassName} {DisplayName} → {target.ClassName}: RESISTED (immune / Psychic Ward)";
             }
         }
 

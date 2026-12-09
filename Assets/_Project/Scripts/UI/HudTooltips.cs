@@ -77,16 +77,16 @@ namespace TurnBasedTactics.UI
             }
 
             StringBuilder text = new StringBuilder(160);
-            text.Append("<b>").Append(item.DisplayName).Append("</b>   ").Append(unit.GetItemCost(item)).Append(" AP · sisa ")
+            text.Append("<b>").Append(item.DisplayName).Append("</b>   ").Append(unit.GetItemCost(item)).Append(" AP · left ")
                 .Append(unit.Inventory.GetCharges(slot)).Append('\n').Append(item.Summary);
             if (item.MaxRangeTiles > 1.01f)
             {
-                text.Append("\nJangkauan lempar ").Append(item.MaxRangeTiles.ToString("0.#")).Append(" tile");
+                text.Append("\nThrow range ").Append(item.MaxRangeTiles.ToString("0.#")).Append(" tiles");
             }
 
             if (item.RequiresFreeArm)
             {
-                text.Append("\nButuh minimal satu tangan utuh.");
+                text.Append("\nNeeds at least one working arm.");
             }
 
             return text.ToString();
@@ -96,8 +96,8 @@ namespace TurnBasedTactics.UI
         {
             Unit unit = Selected;
             string cost = unit != null ? unit.ShotCost.ToString() : "?";
-            return "<b>OVERWATCH (siaga)</b>\nMemakai SEMUA sisa AP (minimal " + cost +
-                   " AP). Unit otomatis menembak musuh pertama yang bergerak di dalam pandangannya saat giliran musuh.";
+            return "<b>OVERWATCH</b>\nUses ALL remaining AP (at least " + cost +
+                   " AP). The unit automatically shoots the first enemy that moves within its sight during the enemy turn.";
         }
 
         private static string DescribeUnitStatus()
@@ -109,13 +109,13 @@ namespace TurnBasedTactics.UI
             }
 
             StringBuilder text = new StringBuilder(256);
-            text.Append("<b>").Append(unit.name).Append("</b>  ").Append(unit.ClassName).Append("  HP ")
+            text.Append("<b>").Append(unit.ClassName.ToUpperInvariant()).Append("</b>  ").Append("  HP ")
                 .Append(unit.HitPoints).Append('/').Append(unit.MaxHitPoints);
 
             UnitLimbs limbs = unit.Limbs;
             if (limbs != null && limbs.StatusText.Length > 0)
             {
-                text.Append("\n<color=#ff8080>Luka: ").Append(limbs.StatusText).Append("</color>");
+                text.Append("\n<color=#ff8080>Wounds: ").Append(limbs.StatusText).Append("</color>");
             }
 
             UnitAbilities abilities = unit.Abilities;
@@ -130,7 +130,7 @@ namespace TurnBasedTactics.UI
                         continue;
                     }
 
-                    text.Append("\n• <b>").Append(status.DisplayName).Append("</b> (").Append(statuses[i].Remaining).Append(" giliran)");
+                    text.Append("\n• <b>").Append(status.DisplayName).Append("</b> (").Append(statuses[i].Remaining).Append(" turns)");
                     if (!string.IsNullOrEmpty(status.Description))
                     {
                         text.Append(": ").Append(status.Description);
@@ -140,7 +140,7 @@ namespace TurnBasedTactics.UI
 
             if (text.Length < 60 && (abilities == null || abilities.Statuses.Count == 0))
             {
-                text.Append("\nTidak ada status aktif. Tekan-lama tombol skill/item untuk penjelasan.");
+                text.Append("\nNo active effects. Long-press a skill/item button for details.");
             }
 
             return text.ToString();
