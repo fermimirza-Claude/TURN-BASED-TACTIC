@@ -50,9 +50,17 @@ namespace TurnBasedTactics.Strategy
                 classCount -= overflow - fromBase;
             }
 
+            // Tahap 16: Sarang yang sudah berevolusi dijaga boss 2x2; kurangi unit dasar supaya tetap terkendali.
+            bool spawnBoss = type == MissionType.NestAssault && evolution >= config.bossMinEvolutionLevel;
+            if (spawnBoss)
+            {
+                baseCount = Mathf.Max(0, baseCount - config.bossReplacesBaseUnits);
+            }
+
             return new MissionRequest
             {
                 missionType = type,
+                spawnBoss = spawnBoss,
                 nodeId = node.id,
                 nodeName = node.displayName,
                 soldierIds = new List<int>(squad),

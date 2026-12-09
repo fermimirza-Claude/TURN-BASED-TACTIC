@@ -49,6 +49,12 @@ namespace TurnBasedTactics.Data
         [Tooltip("Pengali prioritas sasaran AI lawan (Decoy = 3: AI lebih suka menembak hologram ini).")]
         [SerializeField, Min(0f)] private float targetPriority = 1f;
 
+        [Header("Ukuran (Tahap 16: boss multi-tile)")]
+        [Tooltip("Sisi kotak tile yang ditempati unit (1 = normal, 2 = boss 2x2). Tile jangkar = sudut kiri-bawah (x,z terkecil).")]
+        [SerializeField, Range(1, 3)] private int footprintSize = 1;
+        [Tooltip("true = unit tidak bisa berpindah tile (boss berakar): AI tidak bergerak, tidak bisa didorong/di-Mind Control.")]
+        [SerializeField] private bool immobile;
+
         [Header("Gerak (visual)")]
         [Tooltip("Kecepatan jalan di dunia (unit/detik).")]
         [SerializeField, Min(0.1f)] private float moveSpeed = 5f;
@@ -67,6 +73,8 @@ namespace TurnBasedTactics.Data
         public int Level => level;
         public bool IsDeployable => isDeployable;
         public float TargetPriority => targetPriority;
+        public int FootprintSize => Mathf.Max(1, footprintSize);
+        public bool Immobile => immobile;
         public float MoveSpeed => moveSpeed;
         public float TurnSharpness => turnSharpness;
     }

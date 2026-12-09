@@ -54,6 +54,13 @@ namespace TurnBasedTactics.Persistence
                     save.armor[p] = has ? limbs.GetArmor(part) : 0;
                 }
 
+                // Tahap 16: HP organ boss (Capture jarang dipanggil → GetComponent di sini tidak masalah).
+                TurnBasedTactics.Boss.BossAnatomy anatomy = unit.GetComponent<TurnBasedTactics.Boss.BossAnatomy>();
+                for (int o = 0; anatomy != null && o < anatomy.LimbCount; o++)
+                {
+                    save.bossLimbs.Add(new NamedValue(anatomy.GetLimbId(o), anatomy.GetLimbHitPoints(o)));
+                }
+
                 UnitInventory inventory = unit.Inventory;
                 for (int s = 0; inventory != null && s < inventory.SlotCount; s++)
                 {
@@ -132,6 +139,15 @@ namespace TurnBasedTactics.Persistence
             if (unit == null || unit.IsDead)
             {
                 return;
+            }
+
+            if (save.bossLimbs != null && save.bossLimbs.Count > 0)
+            {
+                TurnBasedTactics.Boss.BossAnatomy anatomy = unit.GetComponent<TurnBasedTactics.Boss.BossAnatomy>();
+                for (int i = 0; anatomy != null && i < save.bossLimbs.Count; i++)
+                {
+                    anatomy.RestoreLimb(save.bossLimbs[i].key, save.bossLimbs[i].value);
+                }
             }
 
             UnitLimbs limbs = unit.Limbs;

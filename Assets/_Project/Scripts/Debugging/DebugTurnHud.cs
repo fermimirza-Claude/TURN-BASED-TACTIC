@@ -70,6 +70,12 @@ namespace TurnBasedTactics.Debugging
                     }
                 }
             }
+
+            // Cheat boss (Tahap 16): B = hancurkan organ boss berikutnya.
+            if (Input.GetKeyDown(KeyCode.B) && TurnBasedTactics.Boss.BossAnatomy.Current != null)
+            {
+                TurnBasedTactics.Boss.BossAnatomy.Current.DebugBreakNextLimb();
+            }
 #endif
         }
 

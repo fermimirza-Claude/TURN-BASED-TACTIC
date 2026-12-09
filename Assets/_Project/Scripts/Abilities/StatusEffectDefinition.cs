@@ -28,6 +28,9 @@ namespace TurnBasedTactics.Abilities
 
         [SerializeField] private Color color = Color.white;
 
+        [Tooltip("Penjelasan untuk tooltip tekan-lama (Tahap 16). Kosong = dibangun otomatis dari angka efek.")]
+        [SerializeField, TextArea] private string description = string.Empty;
+
         [Tooltip("Status mental (Mind Control, Panic, Intimidated): diblok aura Psychic Ward.")]
         [SerializeField] private bool isMental;
 
@@ -101,6 +104,9 @@ namespace TurnBasedTactics.Abilities
 
         public string DisplayName => displayName;
         public string ShortLabel => shortLabel;
+
+        /// <summary>Teks tooltip. Bila kosong, ringkasan otomatis dari angka (dibangun saat diminta UI saja).</summary>
+        public string Description => string.IsNullOrEmpty(description) ? BuildAutoDescription() : description;
         public Color Color => color;
         public bool IsMental => isMental;
         public bool IsHarmful => isHarmful;
@@ -126,6 +132,33 @@ namespace TurnBasedTactics.Abilities
         public StatusEffectDefinition ApplyOnExpire => applyOnExpire;
         public StatusEffectDefinition TriggeredStatus => triggeredStatus;
         public float TriggeredChance => triggeredChance;
+
+        private string BuildAutoDescription()
+        {
+            System.Text.StringBuilder text = new System.Text.StringBuilder(128);
+            void Add(string part)
+            {
+                if (text.Length > 0) text.Append(", ");
+                text.Append(part);
+            }
+
+            if (damagePerTurn > 0) Add($"{damagePerTurn} damage {damageType}/giliran");
+            if (armorShredPerTurn > 0) Add($"armor -{armorShredPerTurn}/giliran");
+            if (actionPointPenalty > 0) Add($"AP -{actionPointPenalty}");
+            if (outgoingDamageMultiplier != 1f) Add($"damage keluar x{outgoingDamageMultiplier:0.##}");
+            if (incomingDamageMultiplier != 1f) Add($"damage diterima x{incomingDamageMultiplier:0.##}");
+            if (spreadMultiplier != 1f) Add($"spread x{spreadMultiplier:0.##}");
+            if (moveCostMultiplier != 1f) Add($"biaya gerak x{moveCostMultiplier:0.##}");
+            if (shotCostReduction > 0) Add($"tembak -{shotCostReduction} AP");
+            if (fixedActionCost > 0) Add($"semua aksi {fixedActionCost} AP");
+            if (actionPointsOnKill > 0) Add($"+{actionPointsOnKill} AP tiap kill");
+            if (armorBreakOnHit) Add("tembakan menghancurkan armor");
+            if (grantsStealth) Add("tak terlihat musuh");
+            if (mindControl) Add("dikendalikan pihak lawan");
+            if (blocksAttacks) Add("tidak bisa menyerang");
+            if (immunities != DamageTypeMask.None) Add($"kebal {immunities}");
+            return text.ToString();
+        }
 
         /// <summary>Status yang secara alami dicegah oleh imunitas (Burn ditahan imun Fire).</summary>
         public bool IsBlockedBy(DamageTypeMask mask) =>

@@ -74,6 +74,11 @@ namespace TurnBasedTactics.Combat
         public static float GetSpreadAngle(Unit shooter, WeaponDefinition weapon)
         {
             float multiplier = shooter != null && shooter.Limbs != null ? shooter.Limbs.SpreadMultiplier : 1f;
+            if (shooter != null)
+            {
+                multiplier *= shooter.ExternalSpreadMultiplier; // organ boss (Tahap 16)
+            }
+
             if (shooter != null && shooter.Abilities != null)
             {
                 multiplier *= shooter.Abilities.GetSpreadMultiplier();

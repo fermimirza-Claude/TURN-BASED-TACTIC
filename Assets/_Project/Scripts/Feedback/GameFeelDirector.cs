@@ -98,6 +98,8 @@ namespace TurnBasedTactics.Feedback
             UnitLimbs.OnAnyPartHit += HandlePartHit;
             Explosion.OnAnyExplosion += HandleExplosion;
             DestructibleCover.OnAnyEnvironmentDamaged += HandleEnvironmentDamaged;
+            TurnBasedTactics.Boss.BossAnatomy.OnAnyLimbDestroyed += HandleBossLimbDestroyed;
+            TurnBasedTactics.Boss.BossAnatomy.OnMinionsSpawned += HandleBossMinions;
         }
 
         private void OnDisable()
@@ -111,6 +113,8 @@ namespace TurnBasedTactics.Feedback
             UnitLimbs.OnAnyPartHit -= HandlePartHit;
             Explosion.OnAnyExplosion -= HandleExplosion;
             DestructibleCover.OnAnyEnvironmentDamaged -= HandleEnvironmentDamaged;
+            TurnBasedTactics.Boss.BossAnatomy.OnAnyLimbDestroyed -= HandleBossLimbDestroyed;
+            TurnBasedTactics.Boss.BossAnatomy.OnMinionsSpawned -= HandleBossMinions;
 
             if (hitStopActive)
             {
@@ -183,6 +187,26 @@ namespace TurnBasedTactics.Feedback
             {
                 HitStop();
             }
+        }
+
+        /// <summary>Organ boss hancur: nama organ melayang + shake + hit-stop (momen besar, layak ditekankan).</summary>
+        private void HandleBossLimbDestroyed(TurnBasedTactics.Boss.BossAnatomy boss, int index)
+        {
+            if (boss.Unit == null || boss.Unit.IsDead)
+            {
+                return;
+            }
+
+            // String nama organ sudah ada di asset (tanpa alokasi baru); "HANCUR" digabung sekali per organ (jarang).
+            ShowText(Head(boss.Unit) + Vector3.up * 0.8f, boss.GetLimbName(index) + " HANCUR!", config.limbBreakColor, 1.5f);
+            Shake(config.limbBreakShake);
+            HitStop();
+        }
+
+        private void HandleBossMinions(TurnBasedTactics.Boss.BossAnatomy boss, int count)
+        {
+            ShowText(Head(boss.Unit) + Vector3.up * 0.8f, "TELUR MENETAS!", config.armorShredColor, 1.3f);
+            Shake(config.explosionShake);
         }
 
         private void HandleExplosion(Vector3 center, float radius)

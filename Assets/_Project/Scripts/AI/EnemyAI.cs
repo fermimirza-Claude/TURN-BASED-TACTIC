@@ -220,7 +220,11 @@ namespace TurnBasedTactics.AI
             currentHasMelee = HasUsableMelee(enemy);
 
             // --- 0b. Skill gerak (Dash / Jet Jump) bila dari posisi sekarang tidak ada target.
-            yield return TryRepositionWithAbility(enemy, canUseWeapon);
+            if (!enemy.IsImmobile) // boss berakar tidak memakai skill gerak
+            {
+                yield return TryRepositionWithAbility(enemy, canUseWeapon);
+            }
+
             if (enemy.IsDead || (TurnSystem.Instance != null && TurnSystem.Instance.BattleEnded))
             {
                 yield break;
@@ -229,7 +233,9 @@ namespace TurnBasedTactics.AI
             // --- 1. Anggaran gerak: sisakan AP untuk menembak bila senjata bisa dipakai.
             int shotCost = canUseWeapon ? enemy.ShotCost : 0;
             int moveBudgetAp = Mathf.Max(0, enemy.ActionPoints - shotCost);
-            int maxMoveCost = Mathf.FloorToInt(moveBudgetAp * enemy.MovePointsPerActionPoint / Mathf.Max(0.01f, enemy.MoveCostMultiplier));
+            int maxMoveCost = enemy.IsImmobile
+                ? 0 // boss 2x2 berakar: hanya menilai posisi sekarang
+                : Mathf.FloorToInt(moveBudgetAp * enemy.MovePointsPerActionPoint / Mathf.Max(0.01f, enemy.MoveCostMultiplier));
 
             // --- 2. Kandidat tile (posisi sekarang selalu ikut dinilai, biaya 0).
             candidates.Clear();
@@ -342,7 +348,7 @@ namespace TurnBasedTactics.AI
         }
 
         private bool CanUseWeapon(Unit unit) =>
-            unit.Weapon != null && (unit.Limbs == null || unit.Limbs.CanUseWeapon(unit.Weapon, out _)) &&
+            unit.CanFireWeapon(out _) &&
             (unit.Abilities == null || unit.Abilities.CanAttack);
 
         private IEnumerator MoveAlong(Unit enemy)

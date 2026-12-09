@@ -532,3 +532,43 @@ Peta → serangan (DEBUG) → dropship 5 jam → Haven Defense dengan 4 prajurit
 ## Trade-off Android
 - JSON (JsonUtility) dipilih ketimbang binary: ±5–10 KB per save, ditulis 1x per giliran (bukan per frame) → biaya ±1 ms, mudah di-debug, tahan perubahan versi. Tulis atomik mencegah save korup bila app di-kill Android saat menulis.
 - Undo hanya menyimpan 1 snapshot (posisi + AP) per unit, tanpa alokasi per frame.
+
+---
+
+# Tahap 16 — Boss 2x2 (Ratu Induk), Tutorial Prolog, Tooltip Tekan-Lama
+
+## Setup
+- Menu **Setup Tahap 16 (Boss & Tutorial)** (juga otomatis sekali, marker `Scenes/.stage16_done`):
+  - Aset di `ScriptableObjects/Boss/`: `WD_BossAcidCannon` (4×14 Acid, 3 AP), `UD_BossBroodQueen` (HP 450, footprint 2, immobile), `BOSS_BroodQueen` (7 organ). `UnitRegistry.boss` diisi.
+  - Battle_Test: objek **BossEncounter** dan **Tutorial**; `BossHudView`, `TooltipView`, `HudTooltips` di **BattleHUD**.
+  - Geoscape: `TutorialLauncher` (tombol TUTORIAL kiri atas) di GeoscapeHud.
+- Menu uji: **Uji Boss 2x2** dan **Mainkan Tutorial**. Cheat Editor: tombol **B** = hancurkan organ boss berikutnya.
+
+## Boss multi-tile
+- `UnitDefinition.footprintSize` (1–3) + `immobile`. `Unit` mendaftarkan semua tile footprint ke grid (anchor = pusat − offset), boss tidak bisa dipindah/di-mind-control.
+- `BossAnatomy` (IDamageable per organ lewat `BossLimb` hitbox): damage → DamageResolver → armor organ → HP organ → diteruskan ke HP inti × `coreDamageMultiplier`.
+
+| Organ | HP | Armor | Efek bila hancur |
+|---|---|---|---|
+| Karapas Inti | 180 | 6 | damage organ lain diteruskan ×1.5 |
+| Mahkota Psionik | 60 | 0 | spread boss ×1.8 |
+| Meriam Asam | 90 | 4 | boss tidak bisa menembak |
+| Cakar Kiri/Kanan | 70 | 3 | keduanya hancur = tidak ada sapuan melee |
+| Kantung Telur Kiri/Kanan | 50 | 0 | berhenti menetaskan minion |
+
+- Awal giliran boss: **sapuan cakar** 25 dmg ke semua unit pemain yang bersebelahan. Awal giliran pemain setiap 2 giliran: tiap kantung telur utuh menetaskan 1 Crabman (maks 4 minion hidup).
+- Kampanye: Nest Assault dengan evolusi alien ≥ 2 memunculkan boss (menggantikan 2 musuh biasa). HP organ ikut auto-save.
+
+## Tutorial & tooltip
+- `TutorialDirector`: 1 Bastion vs 3 Crabman latihan (AI mati). Langkah: **Cover** (tile bersinar) → **Free-Aim** ke tangan/kaki/kepala → **Skill**. Panel instruksi mengecil sendiri setelah 7 detik (tap untuk buka) agar tidak menutupi musuh. Tembakan latihan yang meleset/kena badan memulihkan AP.
+- `LongPressTooltip` (tahan 0.45 dtk, geser >24 px = batal; klik tombol dibatalkan) pada tombol skill, pasif, item, overwatch, panel status unit, dan panel boss.
+
+## Hasil uji (Unity Editor)
+- Boss muncul di (4,8) 2x2, panel HP + organ tampil. Tekan-lama QUICK AIM → tooltip muncul, skill tidak terpicu.
+- Autopilot F9 versi awal (meriam 2 AP, 4×16): pemain kalah di giliran 4 → meriam dijadikan 3 AP, 4×14. Setelah itu autopilot **MENANG di giliran 8** (Bastion tersisa 42/120 HP): karapas pecah, cakar kiri putus, 2× telur menetas, boss tumbang.
+- Cheat B: semua efek organ (spread, meriam mati, cakar putus) + HUD "X" benar. Telur terus menetas sampai kantung dihancurkan.
+- Tutorial: langkah 1 selesai saat masuk tile cover, panel mengecil, tap panel tidak ikut memilih tile, tembakan meleset → AP dipulihkan. 0 error.
+
+## Trade-off Android
+- Organ boss = primitive collider terpisah (7 collider) ketimbang mesh collider: raycast murah, tidak ada alokasi per frame. HUD boss & tooltip murni event-driven (update teks hanya saat organ berubah).
+- Tooltip tekan-lama dipilih karena hover tidak ada di layar sentuh; ambang 24 px mencegah konflik dengan drag kamera.

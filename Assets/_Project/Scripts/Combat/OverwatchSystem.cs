@@ -136,7 +136,7 @@ namespace TurnBasedTactics.Combat
                 return false;
             }
 
-            return unit.Limbs == null || unit.Limbs.CanUseWeapon(unit.Weapon, out reason);
+            return unit.CanFireWeapon(out reason);
         }
 
         /// <summary>Masuk siaga: SEMUA sisa AP dipakai (unit tidak bisa beraksi lagi giliran ini).</summary>

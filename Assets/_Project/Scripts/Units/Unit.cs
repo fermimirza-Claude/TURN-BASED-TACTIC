@@ -144,6 +144,60 @@ namespace TurnBasedTactics.Units
         /// </summary>
         public bool OwnsCollider(Collider other) => other != null && other.transform.IsChildOf(transform);
 
+        /// <summary>Sisi kotak tile yang ditempati (1 normal, 2 = boss 2x2). GridPosition = tile jangkar (x,z terkecil).</summary>
+        public int FootprintSize => definition != null ? definition.FootprintSize : 1;
+
+        /// <summary>Unit berakar: tidak bisa berpindah tile (AI tidak bergerak, kebal dorongan & Mind Control).</summary>
+        public bool IsImmobile => definition != null && (definition.Immobile || definition.FootprintSize > 1);
+
+        /// <summary>
+        /// Senjata utama dimatikan oleh sistem luar (mis. organ Meriam Asam boss hancur). Dicek di semua jalur menembak
+        /// (FreeAim, AI, Overwatch, Return Fire) lewat <see cref="CanFireWeapon"/>.
+        /// </summary>
+        public bool WeaponDisabled { get; set; }
+
+        /// <summary>Pengali spread dari sistem luar (mis. Mahkota Psionik boss hancur). 1 = normal.</summary>
+        public float ExternalSpreadMultiplier { get; set; } = 1f;
+
+        /// <summary>Senjata utama bisa dipakai: ada senjata, tidak dimatikan, dan limb mengizinkan.</summary>
+        public bool CanFireWeapon(out string reason)
+        {
+            if (Weapon == null)
+            {
+                reason = "Tidak punya senjata.";
+                return false;
+            }
+
+            if (WeaponDisabled)
+            {
+                reason = "Senjata hancur.";
+                return false;
+            }
+
+            if (limbs != null)
+            {
+                return limbs.CanUseWeapon(Weapon, out reason);
+            }
+
+            reason = string.Empty;
+            return true;
+        }
+
+        /// <summary>True bila tile ini termasuk kotak yang ditempati unit (untuk unit 2x2).</summary>
+        public bool OccupiesTile(GridPosition tile)
+        {
+            int size = FootprintSize;
+            return tile.x >= gridPosition.x && tile.x < gridPosition.x + size &&
+                   tile.z >= gridPosition.z && tile.z < gridPosition.z + size;
+        }
+
+        /// <summary>Titik tengah kotak footprint di dunia (sama dengan posisi tile untuk unit 1x1).</summary>
+        public static Vector3 FootprintCenterOffset(int size, float cellSize)
+        {
+            float half = (size - 1) * cellSize * 0.5f;
+            return new Vector3(half, 0f, half);
+        }
+
         /// <summary>Pengali biaya gerak dari limb (kaki hancur). Diatur UnitLimbs.</summary>
         public float LimbMoveCostMultiplier { get; set; } = 1f;
 
@@ -267,13 +321,15 @@ namespace TurnBasedTactics.Units
             hitPoints = startingHitPoints > 0 ? Mathf.Min(startingHitPoints, MaxHitPoints) : MaxHitPoints;
 
             LevelGrid levelGrid = LevelGrid.Instance;
-            gridPosition = levelGrid.GetGridPosition(transform.position);
+            // Unit 2x2: transform berada di TENGAH kotak; tile jangkar = tengah dikurangi setengah kotak.
+            Vector3 offset = FootprintCenterOffset(FootprintSize, levelGrid.CellSize);
+            gridPosition = levelGrid.GetGridPosition(transform.position - offset);
 
-            // Paskan ke tengah tile, pertahankan tinggi Y (pivot capsule di tengah badan).
-            Vector3 snapped = levelGrid.GetWorldPosition(gridPosition);
+            // Paskan ke tengah tile/kotak, pertahankan tinggi Y (pivot capsule di tengah badan).
+            Vector3 snapped = levelGrid.GetWorldPosition(gridPosition) + offset;
             transform.position = new Vector3(snapped.x, transform.position.y, snapped.z);
 
-            levelGrid.AddOccupantAtGridPosition(gridPosition, this);
+            RegisterFootprint(levelGrid);
             isRegistered = true;
             NotifyActionPointsChanged();
         }
@@ -282,7 +338,40 @@ namespace TurnBasedTactics.Units
         {
             if (isRegistered && LevelGrid.Instance != null)
             {
-                LevelGrid.Instance.RemoveOccupantAtGridPosition(gridPosition, this);
+                UnregisterFootprint(LevelGrid.Instance);
+            }
+        }
+
+        /// <summary>Daftarkan unit di semua tile footprint (1 tile untuk unit biasa) supaya tile itu tidak bisa dilewati.</summary>
+        private void RegisterFootprint(LevelGrid levelGrid)
+        {
+            int size = FootprintSize;
+            for (int x = 0; x < size; x++)
+            {
+                for (int z = 0; z < size; z++)
+                {
+                    GridPosition tile = new GridPosition(gridPosition.x + x, gridPosition.z + z);
+                    if (levelGrid.IsValidGridPosition(tile))
+                    {
+                        levelGrid.AddOccupantAtGridPosition(tile, this);
+                    }
+                }
+            }
+        }
+
+        private void UnregisterFootprint(LevelGrid levelGrid)
+        {
+            int size = FootprintSize;
+            for (int x = 0; x < size; x++)
+            {
+                for (int z = 0; z < size; z++)
+                {
+                    GridPosition tile = new GridPosition(gridPosition.x + x, gridPosition.z + z);
+                    if (levelGrid.IsValidGridPosition(tile))
+                    {
+                        levelGrid.RemoveOccupantAtGridPosition(tile, this);
+                    }
+                }
             }
         }
 
@@ -459,7 +548,7 @@ namespace TurnBasedTactics.Units
 
             if (isRegistered && LevelGrid.Instance != null)
             {
-                LevelGrid.Instance.RemoveOccupantAtGridPosition(gridPosition, this);
+                UnregisterFootprint(LevelGrid.Instance);
                 isRegistered = false;
             }
 
@@ -485,7 +574,7 @@ namespace TurnBasedTactics.Units
 
             if (isRegistered && LevelGrid.Instance != null)
             {
-                LevelGrid.Instance.RemoveOccupantAtGridPosition(gridPosition, this);
+                UnregisterFootprint(LevelGrid.Instance);
                 isRegistered = false;
             }
 
@@ -507,9 +596,9 @@ namespace TurnBasedTactics.Units
         public void PlaceAt(GridPosition target, bool notifyTileReached)
         {
             LevelGrid levelGrid = LevelGrid.Instance;
-            if (levelGrid == null || !levelGrid.IsValidGridPosition(target))
+            if (levelGrid == null || !levelGrid.IsValidGridPosition(target) || IsImmobile)
             {
-                return;
+                return; // unit berakar (boss) tidak bisa dipindah/didorong
             }
 
             Vector3 world = levelGrid.GetWorldPosition(target);

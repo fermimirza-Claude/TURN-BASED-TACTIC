@@ -51,6 +51,8 @@ namespace TurnBasedTactics.Persistence
         public List<NamedValue> items = new List<NamedValue>();
         public List<CooldownSaveData> cooldowns = new List<CooldownSaveData>();
         public List<NamedValue> statuses = new List<NamedValue>();
+        /// <summary>Tahap 16: HP organ boss (key = BossLimbStats.id).</summary>
+        public List<NamedValue> bossLimbs = new List<NamedValue>();
     }
 
     [Serializable]

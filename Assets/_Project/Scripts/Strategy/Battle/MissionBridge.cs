@@ -136,7 +136,8 @@ namespace TurnBasedTactics.Strategy
         // Alat uji: membaca keyboard langsung (bukan lewat TacticalInputReader) karena hanya ada di Editor/dev build.
         private void Update()
         {
-            if (active && autoPilot == null && Input.GetKeyDown(KeyCode.F9))
+            // F9 juga berlaku di pertempuran cepat (tanpa misi), mis. Uji Boss Tahap 16.
+            if (autoPilot == null && !AutoBattleSimulator.IsRunning && !PerfTestRunner.IsRunning && Input.GetKeyDown(KeyCode.F9))
             {
                 StartAutoPilot();
             }
@@ -297,7 +298,10 @@ namespace TurnBasedTactics.Strategy
                 return false;
             }
 
-            // --- Musuh: Crabman dasar + kelas acak berbeda.
+            // --- Musuh: Crabman dasar + kelas acak berbeda. Kotak 2x2 boss dipesan DULU supaya tidak terhalang.
+            GridPosition bossAnchor = default;
+            bool bossReserved = request.spawnBoss && registry.Boss != null && registry.Boss.Unit != null &&
+                                spawner.TryReserveBlock(registry.Boss.Unit.FootprintSize, true, out bossAnchor);
             composition.Append(" | E: ");
             int enemyNumber = 0;
             if (registry.AlienBaseUnit != null)
@@ -325,6 +329,13 @@ namespace TurnBasedTactics.Strategy
                 order.RemoveAt(pick);
                 spawner.SpawnUnit(definition, true, $"{definition.DisplayName}_E{++enemyNumber}");
                 composition.Append(", ").Append(definition.UnitClass != null ? definition.UnitClass.DisplayName : definition.DisplayName);
+            }
+
+            // Tahap 16: boss 2x2 di Sarang yang sudah berevolusi (kotak sudah dipesan sebelum musuh lain).
+            if (bossReserved)
+            {
+                TurnBasedTactics.Boss.BossFactory.CreateBoss(registry.Boss, true, bossAnchor, $"{registry.Boss.BossTitle}_BOSS", spawner.transform);
+                composition.Append(", BOSS ").Append(registry.Boss.BossTitle);
             }
 
             composition.Append(" | Evo ").Append(request.enemyEvolutionLevel);
@@ -585,7 +596,10 @@ namespace TurnBasedTactics.Strategy
                     continue;
                 }
 
-                Unit unit = spawner.SpawnUnitAt(definition, save.enemy, new GridPosition(save.x, save.z), save.name);
+                TurnBasedTactics.Boss.BossDefinition boss = registry.FindBoss(definition);
+                Unit unit = boss != null
+                    ? TurnBasedTactics.Boss.BossFactory.CreateBoss(boss, save.enemy, new GridPosition(save.x, save.z), save.name, spawner.transform)
+                    : spawner.SpawnUnitAt(definition, save.enemy, new GridPosition(save.x, save.z), save.name);
                 if (unit == null)
                 {
                     continue;

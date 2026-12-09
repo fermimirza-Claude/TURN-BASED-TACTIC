@@ -116,6 +116,10 @@ namespace TurnBasedTactics.Strategy
         public int evolutionPerExtraClass = 3;
         [Tooltip("Batas total musuh (performa Android & ukuran peta 10x10).")]
         public int maxEnemies = 6;
+        [Tooltip("Tahap 16: Nest Assault memunculkan boss 2x2 (Ratu Induk) bila evolusi alien >= angka ini.")]
+        [Range(0, 10)] public int bossMinEvolutionLevel = 2;
+        [Tooltip("Unit dasar yang dikurangi saat boss muncul (boss + minion sudah cukup berat).")]
+        public int bossReplacesBaseUnits = 2;
 
         public ResourceWallet GetReward(MissionType type)
         {

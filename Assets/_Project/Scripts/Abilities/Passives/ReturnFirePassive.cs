@@ -26,8 +26,7 @@ namespace TurnBasedTactics.Abilities
             // Hanya di giliran lawan (bukan saat unit sendiri yang sedang beraksi).
             TurnSystem turns = TurnSystem.Instance;
             bool ownersPhase = turns != null && (turns.Phase == TurnPhase.Enemy) == unit.IsEnemy;
-            if (ownersPhase || unit.Weapon == null || !owner.CanAttack ||
-                (unit.Limbs != null && !unit.Limbs.CanUseWeapon(unit.Weapon, out _)))
+            if (ownersPhase || !owner.CanAttack || !unit.CanFireWeapon(out _))
             {
                 return;
             }

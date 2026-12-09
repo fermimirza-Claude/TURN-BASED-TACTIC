@@ -89,6 +89,11 @@ namespace TurnBasedTactics.UI
         private Unit selectedUnit;
         private float toastTimer;
 
+        // Tahap 16: dipakai HudTooltips untuk memasang tooltip tekan-lama tanpa mengubah layout HUD.
+        public Button[] ItemButtons => itemButtons;
+        public Button OverwatchButton => overwatchButton;
+        public GameObject UnitPanel => unitPanel;
+
         private void Start()
         {
             actionSystem = UnitActionSystem.Instance;

@@ -170,7 +170,7 @@ namespace TurnBasedTactics.Combat
                 return false;
             }
 
-            return unit.Limbs == null || unit.Limbs.CanUseWeapon(unit.Weapon, out reason);
+            return unit.CanFireWeapon(out reason);
         }
 
         /// <summary>Masuk mode bidik. onFinished dipanggil saat mode bidik selesai (tembak/batal).</summary>
@@ -430,7 +430,7 @@ namespace TurnBasedTactics.Combat
         /// <summary>Teks info bidikan + estimasi per bagian tubuh. Dipanggil hanya saat bidikan berubah.</summary>
         private void RebuildInfoText()
         {
-            float spreadMultiplier = shooter.Limbs != null ? shooter.Limbs.SpreadMultiplier : 1f;
+            float spreadMultiplier = (shooter.Limbs != null ? shooter.Limbs.SpreadMultiplier : 1f) * shooter.ExternalSpreadMultiplier;
             textBuilder.Clear();
             textBuilder.Append(weapon.DisplayName).Append(": ").Append(weapon.BulletsPerShot).Append(" x ")
                 .Append(weapon.DamagePerBullet).Append(" dmg  |  Perkiraan kena: ").Append(estimatedHitPercent).Append('%');

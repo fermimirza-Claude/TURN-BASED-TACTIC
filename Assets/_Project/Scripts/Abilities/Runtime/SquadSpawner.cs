@@ -204,6 +204,59 @@ namespace TurnBasedTactics.Abilities
             return unit;
         }
 
+        /// <summary>
+        /// Cari kotak size x size tile walkable & belum terpakai di baris musuh/pemain (untuk boss 2x2), mulai dari
+        /// tengah peta supaya boss mudah terlihat. Tile kotak langsung ditandai terpakai.
+        /// </summary>
+        public bool TryReserveBlock(int size, bool enemy, out GridPosition anchor)
+        {
+            LevelGrid grid = LevelGrid.Instance;
+            Vector2Int rows = enemy ? enemyRows : playerRows;
+            int centerX = grid.Width / 2 - size / 2;
+            for (int offset = 0; offset < grid.Width; offset++)
+            {
+                // urutan x: tengah, tengah+1, tengah-1, tengah+2, ...
+                int x = centerX + ((offset & 1) == 0 ? offset / 2 : -(offset / 2 + 1));
+                for (int z = rows.y - size + 1; z >= rows.x; z--)
+                {
+                    GridPosition candidate = new GridPosition(x, z);
+                    if (IsBlockFree(grid, candidate, size))
+                    {
+                        for (int dx = 0; dx < size; dx++)
+                        {
+                            for (int dz = 0; dz < size; dz++)
+                            {
+                                usedTiles.Add(new GridPosition(x + dx, z + dz));
+                            }
+                        }
+
+                        anchor = candidate;
+                        return true;
+                    }
+                }
+            }
+
+            anchor = default;
+            return false;
+        }
+
+        private bool IsBlockFree(LevelGrid grid, GridPosition anchor, int size)
+        {
+            for (int dx = 0; dx < size; dx++)
+            {
+                for (int dz = 0; dz < size; dz++)
+                {
+                    GridPosition tile = new GridPosition(anchor.x + dx, anchor.z + dz);
+                    if (!grid.IsValidGridPosition(tile) || !grid.IsWalkable(tile) || usedTiles.Contains(tile))
+                    {
+                        return false;
+                    }
+                }
+            }
+
+            return true;
+        }
+
         private Unit Spawn(UnitDefinition definition, bool enemy, Vector2Int rows, string unitName)
         {
             if (!TryPickTile(rows, out GridPosition tile))

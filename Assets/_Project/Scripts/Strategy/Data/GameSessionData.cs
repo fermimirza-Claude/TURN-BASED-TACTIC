@@ -43,6 +43,9 @@ namespace TurnBasedTactics.Strategy
         public List<int> dropshipSquad = new List<int>();
 
         // --- Misi
+        /// <summary>Tahap 16: tutorial prolog sudah diselesaikan (tombol TUTORIAL berhenti berkedip).</summary>
+        public bool tutorialDone;
+
         public bool hasPendingMission;
         public MissionRequest pendingMission = new MissionRequest();
         public bool hasMissionResult;

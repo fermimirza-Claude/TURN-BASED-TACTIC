@@ -291,6 +291,75 @@ namespace TurnBasedTactics.UI
             return line;
         }
 
+        /// <summary>Teks tooltip skill (dibangun hanya saat tooltip muncul).</summary>
+        private string DescribeSkill(int index)
+        {
+            if (selected == null || selected.Abilities == null || index >= shownSlots.Count)
+            {
+                return string.Empty;
+            }
+
+            ActiveAbilitySlot slot = shownSlots[index];
+            ActiveAbilityDefinition def = slot.Definition;
+            System.Text.StringBuilder text = new System.Text.StringBuilder(256);
+            text.Append("<b>").Append(def.DisplayName).Append("</b>   ").Append(selected.Abilities.GetCost(slot)).Append(" AP");
+            if (def.CooldownTurns > 0)
+            {
+                text.Append(" · cooldown ").Append(def.CooldownTurns).Append(" giliran");
+            }
+
+            if (def.MaxUsesPerBattle > 0)
+            {
+                text.Append(" · ").Append(def.MaxUsesPerBattle - slot.Uses).Append('/').Append(def.MaxUsesPerBattle).Append(" pakai");
+            }
+
+            if (def.RangeTiles > 0f)
+            {
+                text.Append("\nJangkauan ").Append(def.RangeTiles.ToString("0.#")).Append(" tile");
+                if (def.AreaRadiusTiles > 0f)
+                {
+                    text.Append(", radius ").Append(def.AreaRadiusTiles.ToString("0.#"));
+                }
+            }
+
+            if (!string.IsNullOrEmpty(def.Description))
+            {
+                text.Append('\n').Append(def.Description);
+            }
+
+            if (slot.Cooldown > 0)
+            {
+                text.Append("\n<color=#ffb347>Siap lagi dalam ").Append(slot.Cooldown).Append(" giliran.</color>");
+            }
+            else if (!selected.Abilities.CanUse(slot, out string reason) && !string.IsNullOrEmpty(reason))
+            {
+                text.Append("\n<color=#ff8080>").Append(reason).Append("</color>");
+            }
+
+            return text.ToString();
+        }
+
+        private string DescribePassives()
+        {
+            if (selected == null || selected.Abilities == null || selected.Abilities.Passives.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            System.Text.StringBuilder text = new System.Text.StringBuilder(256);
+            var passives = selected.Abilities.Passives;
+            for (int i = 0; i < passives.Count; i++)
+            {
+                text.Append(i > 0 ? "\n" : string.Empty).Append("<b>").Append(passives[i].DisplayName).Append("</b>");
+                if (!string.IsNullOrEmpty(passives[i].Description))
+                {
+                    text.Append(": ").Append(passives[i].Description);
+                }
+            }
+
+            return text.ToString();
+        }
+
         private void OnSkillPressed(int index)
         {
             if (abilityActions == null || index >= shownSlots.Count)
@@ -334,6 +403,8 @@ namespace TurnBasedTactics.UI
                 Button button = rect.gameObject.AddComponent<Button>();
                 button.targetGraphic = image;
                 button.onClick.AddListener(() => OnSkillPressed(index));
+                // Tahap 16: tekan-lama = info skill (klik dibatalkan bila tooltip muncul).
+                rect.gameObject.AddComponent<LongPressTooltip>().SetProvider(() => DescribeSkill(index));
                 Text label = NewText("Label", rect, 26, TextAnchor.MiddleCenter);
                 Stretch(label.rectTransform, 6f);
                 buttons.Add(new SkillButton { root = rect.gameObject, button = button, image = image, label = label });
@@ -348,8 +419,9 @@ namespace TurnBasedTactics.UI
             passiveRect.anchoredPosition = new Vector2(0f, 4f);
             passiveRect.sizeDelta = new Vector2(0f, 30f);
             passiveText.color = new Color(0.8f, 0.85f, 1f);
-            passiveText.raycastTarget = false;
+            passiveText.raycastTarget = true; // bisa ditekan-lama untuk info pasif
             passiveText.gameObject.AddComponent<Outline>().effectColor = new Color(0f, 0f, 0f, 0.8f);
+            passiveText.gameObject.AddComponent<LongPressTooltip>().SetProvider(DescribePassives);
         }
 
         private void BuildTargetPanel(Transform parent)

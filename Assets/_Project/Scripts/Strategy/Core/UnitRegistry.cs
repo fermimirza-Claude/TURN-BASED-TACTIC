@@ -28,7 +28,16 @@ namespace TurnBasedTactics.Strategy
         [Tooltip("Semua status effect (untuk memulihkan status dari auto-save pertempuran, Tahap 15).")]
         [SerializeField] private TurnBasedTactics.Abilities.StatusEffectDefinition[] statusEffects = new TurnBasedTactics.Abilities.StatusEffectDefinition[0];
 
+        [Tooltip("Tahap 16: boss 2x2 untuk Nest Assault / uji boss.")]
+        [SerializeField] private TurnBasedTactics.Boss.BossDefinition boss;
+
         private Dictionary<string, UnitDefinition> lookup;
+
+        public TurnBasedTactics.Boss.BossDefinition Boss => boss;
+
+        /// <summary>BossDefinition milik UnitDefinition ini (dipakai saat melanjutkan auto-save), atau null.</summary>
+        public TurnBasedTactics.Boss.BossDefinition FindBoss(UnitDefinition definition) =>
+            boss != null && definition != null && boss.Unit == definition ? boss : null;
 
         public TurnBasedTactics.Abilities.StatusEffectDefinition FindStatus(string assetName)
         {
@@ -73,6 +82,15 @@ namespace TurnBasedTactics.Strategy
                 if (alienBaseUnit != null)
                 {
                     lookup[KeyOf(alienBaseUnit)] = alienBaseUnit;
+                }
+
+                if (boss != null && boss.Unit != null)
+                {
+                    lookup[KeyOf(boss.Unit)] = boss.Unit;
+                    if (boss.Minion != null)
+                    {
+                        lookup[KeyOf(boss.Minion)] = boss.Minion;
+                    }
                 }
             }
 

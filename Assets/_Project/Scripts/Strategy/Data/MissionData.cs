@@ -20,6 +20,9 @@ namespace TurnBasedTactics.Strategy
         public int enemyClassCount = 2;
         public int seed;
 
+        /// <summary>Tahap 16: munculkan boss 2x2 (UnitRegistry.Boss) di misi ini.</summary>
+        public bool spawnBoss;
+
         /// <summary>Item tambahan per prajurit dari riset (granat / medkit).</summary>
         public int bonusGrenades;
         public int bonusMedkits;

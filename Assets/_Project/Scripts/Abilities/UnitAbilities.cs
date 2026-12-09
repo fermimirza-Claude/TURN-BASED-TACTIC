@@ -474,6 +474,12 @@ namespace TurnBasedTactics.Abilities
                 return false;
             }
 
+            if (definition.MindControl && unit.IsImmobile) // boss berakar: kehendak terlalu kuat untuk dikendalikan
+            {
+                OnAnyPassiveTriggered?.Invoke(unit, "Kehendak Induk", $"{unit.name} kebal Mind Control");
+                return false;
+            }
+
             if (definition.IsMental && IsProtectedFromMental())
             {
                 AbilityStats.Record("Psychic Ward (blok)");
