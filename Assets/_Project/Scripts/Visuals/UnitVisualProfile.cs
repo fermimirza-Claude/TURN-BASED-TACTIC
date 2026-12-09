@@ -72,6 +72,12 @@ namespace TurnBasedTactics.Visuals
             new Vector3(0f, -0.55f, 0f)    // Legs
         };
 
+        [Header("Skala (Tahap 20)")]
+        [Tooltip("Skala visual + hitbox unit, berporos di kaki. 1,13 = 13% lebih besar agar unit terbaca di layar HP. " +
+                 "Sampel tubuh Line of Sight tidak ikut berubah (tinggi tetap), jadi aturan cover tidak bergeser.")]
+        [SerializeField, Range(0.8f, 1.4f)] private float visualScale = 1.13f;
+
+        public float VisualScale => visualScale;
         public GameObject ModelPrefab => modelPrefab;
         public GameObject DefaultWeapon => defaultWeapon;
         public bool HideBrokenLimbMesh => hideBrokenLimbMesh;

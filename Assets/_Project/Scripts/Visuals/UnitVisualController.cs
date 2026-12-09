@@ -64,10 +64,14 @@ namespace TurnBasedTactics.Visuals
                 ? profile.Palette.GetRow(unit.Definition != null ? unit.Definition.UnitClass : null, unit.IsEnemy)
                 : ClassPalette.NeutralRow;
 
+            ApplyBodyScale();
             BuildModel();
             BuildSockets();
             AttachAccessories();
             RefreshMutations();
+
+            // Tahap 20: rim light per tim (setelah palet diterapkan, karena palet mengenali material lewat atlasnya).
+            UnitRimStyle.Apply(gameObject, unit.IsEnemy);
 
             UnitLimbs.OnAnyLimbDisabled += HandleLimbDisabled;
             UnitLimbs.OnAnyLimbsHealed += HandleLimbsHealed;
@@ -122,6 +126,7 @@ namespace TurnBasedTactics.Visuals
             model.name = "Model";
             model.transform.localPosition = new Vector3(0f, -1f, 0f);
             model.transform.localRotation = Quaternion.identity;
+            model.transform.localScale = Vector3.one * profile.VisualScale; // poros model di kaki → kaki tetap di lantai
             PrepareAttachment(model);
 
             for (int i = 0; i < BodyPartTypes.Count; i++)
@@ -140,6 +145,25 @@ namespace TurnBasedTactics.Visuals
                     hitboxRenderer.enabled = false;
                 }
             }
+        }
+
+        /// <summary>
+        /// Tahap 20: perbesar hitbox (child "Body") dengan poros di KAKI, bukan di pivot unit (tengah badan, y = +1 m).
+        /// Skala s di sekitar pivot memindahkan kaki dari y = -1 ke y = -s; geser Body naik (s - 1) supaya kaki
+        /// kembali ke y = -1 (lantai):  y_kaki = -1·s + (s - 1) = -1.
+        /// Hitbox ikut diskalakan agar free-aim tetap kena di tempat yang terlihat (model & hitbox sama besar).
+        /// </summary>
+        private void ApplyBodyScale()
+        {
+            float scale = profile.VisualScale;
+            Transform body = transform.Find("Body");
+            if (body == null || Mathf.Approximately(scale, 1f))
+            {
+                return;
+            }
+
+            body.localScale = Vector3.one * scale;
+            body.localPosition = new Vector3(0f, scale - 1f, 0f);
         }
 
         private void BuildSockets()
@@ -207,6 +231,10 @@ namespace TurnBasedTactics.Visuals
         private void HandlePassiveAdded(PassiveAbilityDefinition passive)
         {
             TryAttachMutation(passive);
+            if (built)
+            {
+                UnitRimStyle.Apply(gameObject, unit.IsEnemy); // mutasi baru ikut rim (idempoten untuk yang lama)
+            }
         }
 
         private void TryAttachMutation(PassiveAbilityDefinition passive)

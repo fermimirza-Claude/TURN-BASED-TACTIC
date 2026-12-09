@@ -22,6 +22,12 @@ namespace TurnBasedTactics.Map
         [SerializeField] private Color fogColor = new Color(0.5f, 0.55f, 0.6f);
         [SerializeField, Range(0f, 0.1f)] private float fogDensity = 0.01f;
 
+        [Header("Tahap 20: keterbacaan")]
+        [Tooltip("Batas bawah cahaya semua material toon (_TBT_MinLightGlobal). Senja/malam dinaikkan agar tidak gelap gulita.")]
+        [SerializeField, Range(0f, 0.8f)] private float minLight = 0.3f;
+        [Tooltip("Penguat rim light global (_TBT_RimBoost): 0 = normal, 1 = rim 2x. Siluet unit tetap kontras di latar gelap.")]
+        [SerializeField, Range(0f, 2f)] private float rimBoost;
+
         [Header("Gameplay")]
         [Tooltip("Jarak pandang prajurit (tile) untuk fog of war.")]
         [SerializeField, Range(3, 20)] private int sightRangeTiles = 12;
@@ -41,6 +47,15 @@ namespace TurnBasedTactics.Map
         public float FogDensity => fogDensity;
         public int SightRangeTiles => sightRangeTiles;
         public int StartHour => startHour;
+        public float MinLight => minLight;
+        public float RimBoost => rimBoost;
+
+        /// <summary>Tahap 20 (dipanggil Stage20VisualPassSetup).</summary>
+        public void ConfigureReadability(float minimumLight, float rim)
+        {
+            minLight = minimumLight;
+            rimBoost = rim;
+        }
 
         public void Configure(string title, int hour, Vector3 euler, Color sun, float intensity, float shadows, Color ambient,
             Color background, bool useFog, Color fogTint, float density, int sight)

@@ -36,18 +36,51 @@ namespace TurnBasedTactics.Grid
         [Tooltip("Tinggi visual di atas lantai, mencegah z-fighting.")]
         [SerializeField] private float heightOffset = 0.02f;
 
-        [Header("Warna Status")]
-        [SerializeField] private Color walkableColor = new Color(1f, 1f, 1f, 0.12f);
-        [SerializeField] private Color obstacleColor = new Color(1f, 0.2f, 0.2f, 0.45f);
-        [SerializeField] private Color occupiedColor = new Color(1f, 0.85f, 0.2f, 0.45f);
-        [SerializeField] private Color hoverColor = new Color(0.3f, 0.8f, 1f, 0.55f);
-        [SerializeField] private Color selectedColor = new Color(0.2f, 1f, 0.4f, 0.7f);
+        // Tahap 20: nama field baru (…Fill) supaya nilai default baru langsung berlaku di scene lama
+        // (nilai serialized field lama yang pekat diabaikan Unity karena namanya tidak dipakai lagi).
+        [Header("Warna Status (Tahap 20: tipis agar lantai biome tetap terlihat)")]
+        [SerializeField] private Color walkableFill = new Color(1f, 1f, 1f, 0.05f);
+        [SerializeField] private Color obstacleFill = new Color(1f, 0.3f, 0.25f, 0.14f);
+        [SerializeField] private Color occupiedFill = new Color(1f, 0.85f, 0.25f, 0.2f);
+        [SerializeField] private Color hoverFill = new Color(0.4f, 0.85f, 1f, 0.45f);
+        [SerializeField] private Color selectedFill = new Color(0.35f, 1f, 0.55f, 0.4f);
+
+        [Header("Overlay Area (jangkauan gerak / serang)")]
+        [Tooltip("Alpha maksimum isian tile area. 0,25–0,3 = lantai biome tetap terbaca di bawahnya.")]
+        [SerializeField, Range(0.1f, 0.6f)] private float areaFillAlpha = 0.28f;
+
+        [Tooltip("Alpha garis tepi area (outline tegas di batas jangkauan).")]
+        [SerializeField, Range(0.3f, 1f)] private float outlineAlpha = 0.95f;
+
+        [Tooltip("Pencerah warna garis tepi (0 = sama dengan warna area, 1 = putih).")]
+        [SerializeField, Range(0f, 1f)] private float outlineLighten = 0.25f;
+
+        [Tooltip("Tebal garis tepi relatif cellSize.")]
+        [SerializeField, Range(0.01f, 0.15f)] private float outlineThickness = 0.05f;
+
+        [Tooltip("Jarak garis dari tepi tile relatif cellSize (supaya garis dua tile bertetangga tidak menumpuk).")]
+        [SerializeField, Range(0f, 0.1f)] private float outlineInset = 0.025f;
+
+        /// <summary>Gaya overlay: Area = isian tipis + outline di batas grup; Path = isian apa adanya tanpa outline.</summary>
+        public enum OverlayStyle
+        {
+            Area,
+            Path
+        }
 
         private ChunkedTileMesh tiles;
+        private TileEdgeMesh edges;
 
         // Overlay per tile (mis. jangkauan gerak). hasOverlay[i] = false berarti pakai warna status.
         private Color32[] overlayColors;
         private bool[] hasOverlay;
+
+        // Tahap 20: grup area per tile (0 = tanpa area). Satu panggilan ShowOverlay(Area) = satu grup, sehingga
+        // batas antara jangkauan gerak & dash juga mendapat garis (dua warna berdampingan).
+        private byte[] overlayGroup;
+        private readonly Color32[] groupOutlineColors = new Color32[256];
+        private int nextGroup = 1;
+        private bool edgesDirty;
 
         private GridPosition? hoverPosition;
         private GridPosition? selectedPosition;
@@ -86,6 +119,7 @@ namespace TurnBasedTactics.Grid
             }
 
             tiles?.Destroy();
+            edges?.Destroy();
 
             if (Instance == this)
             {
@@ -100,6 +134,13 @@ namespace TurnBasedTactics.Grid
             {
                 tiles.Flush();
                 colorsDirty = false;
+            }
+
+            if (edgesDirty)
+            {
+                RebuildEdges();
+                edges.Flush();
+                edgesDirty = false;
             }
         }
 
@@ -133,10 +174,35 @@ namespace TurnBasedTactics.Grid
             RefreshTile(selectedPosition);
         }
 
-        /// <summary>Warnai sekumpulan tile (mis. jangkauan gerak/tembak). Dipakai di tahap berikutnya.</summary>
+        /// <summary>Warnai sekumpulan tile sebagai area (jangkauan gerak/serang): isian tipis + outline di batas area.</summary>
         public void ShowOverlay(IReadOnlyList<GridPosition> gridPositions, Color color)
         {
-            Color32 color32 = color;
+            ShowOverlay(gridPositions, color, OverlayStyle.Area);
+        }
+
+        public void ShowOverlay(IReadOnlyList<GridPosition> gridPositions, Color color, OverlayStyle style)
+        {
+            if (overlayColors == null)
+            {
+                return;
+            }
+
+            Color fill = color;
+            byte group = 0;
+            if (style == OverlayStyle.Area)
+            {
+                // Isian dibatasi areaFillAlpha agar warna biome di bawahnya tetap terlihat.
+                fill.a = Mathf.Min(color.a, areaFillAlpha);
+
+                // Garis tepi: warna area dicerahkan sedikit ke putih, alpha tegas.
+                Color outline = Color.Lerp(color, Color.white, outlineLighten);
+                outline.a = outlineAlpha;
+                group = (byte)nextGroup;
+                groupOutlineColors[group] = outline;
+                nextGroup = nextGroup >= 255 ? 1 : nextGroup + 1;
+            }
+
+            Color32 fill32 = fill;
             for (int i = 0; i < gridPositions.Count; i++)
             {
                 GridPosition gridPosition = gridPositions[i];
@@ -146,19 +212,37 @@ namespace TurnBasedTactics.Grid
                 }
 
                 int index = ToIndex(gridPosition);
-                overlayColors[index] = color32;
+                overlayColors[index] = fill32;
                 hasOverlay[index] = true;
+                if (style == OverlayStyle.Area)
+                {
+                    overlayGroup[index] = group; // Path tidak mengubah grup → outline area di bawahnya tetap ada
+                }
+
                 RefreshTile(gridPosition);
+            }
+
+            if (style == OverlayStyle.Area)
+            {
+                edgesDirty = true;
             }
         }
 
         public void ClearOverlay()
         {
+            if (hasOverlay == null)
+            {
+                return;
+            }
+
             for (int i = 0; i < hasOverlay.Length; i++)
             {
                 hasOverlay[i] = false;
+                overlayGroup[i] = 0;
             }
 
+            nextGroup = 1;
+            edgesDirty = true;
             RefreshAllColors();
         }
 
@@ -171,6 +255,7 @@ namespace TurnBasedTactics.Grid
             int tileCount = levelGrid.Width * levelGrid.Height;
             overlayColors = new Color32[tileCount];
             hasOverlay = new bool[tileCount];
+            overlayGroup = new byte[tileCount];
 
             if (tileMaterial == null)
             {
@@ -186,6 +271,48 @@ namespace TurnBasedTactics.Grid
             }
 
             tiles = new ChunkedTileMesh(transform, "GridVisualBlock", levelGrid, tileMaterial, tileScale, heightOffset);
+
+            // Outline sedikit di atas isian (hindari z-fighting dengan isian & lantai).
+            float cell = levelGrid.CellSize;
+            edges = new TileEdgeMesh(transform, "GridOutlineBlock", levelGrid, tileMaterial, outlineInset * cell,
+                outlineThickness * cell, heightOffset + 0.005f);
+        }
+
+        /// <summary>
+        /// Sisi tile diberi garis bila tile punya grup area dan tetangga di sisi itu berbeda grup (atau di luar peta).
+        /// Hanya dijalankan saat overlay berubah; SetEdgeColor melewati sisi yang tidak berubah (blok tidak di-upload).
+        /// </summary>
+        private void RebuildEdges()
+        {
+            Color32 clear = new Color32(0, 0, 0, 0);
+            int w = levelGrid.Width;
+            int h = levelGrid.Height;
+            for (int x = 0; x < w; x++)
+            {
+                for (int z = 0; z < h; z++)
+                {
+                    byte group = overlayGroup[x * h + z];
+                    if (group == 0)
+                    {
+                        edges.SetEdgeColor(x, z, TileEdgeMesh.North, clear);
+                        edges.SetEdgeColor(x, z, TileEdgeMesh.East, clear);
+                        edges.SetEdgeColor(x, z, TileEdgeMesh.South, clear);
+                        edges.SetEdgeColor(x, z, TileEdgeMesh.West, clear);
+                        continue;
+                    }
+
+                    Color32 line = groupOutlineColors[group];
+                    edges.SetEdgeColor(x, z, TileEdgeMesh.North, GroupAt(x, z + 1, w, h) != group ? line : clear);
+                    edges.SetEdgeColor(x, z, TileEdgeMesh.East, GroupAt(x + 1, z, w, h) != group ? line : clear);
+                    edges.SetEdgeColor(x, z, TileEdgeMesh.South, GroupAt(x, z - 1, w, h) != group ? line : clear);
+                    edges.SetEdgeColor(x, z, TileEdgeMesh.West, GroupAt(x - 1, z, w, h) != group ? line : clear);
+                }
+            }
+        }
+
+        private byte GroupAt(int x, int z, int w, int h)
+        {
+            return x < 0 || z < 0 || x >= w || z >= h ? (byte)0 : overlayGroup[x * h + z];
         }
 
         // ------------------------------------------------------------------
@@ -231,12 +358,12 @@ namespace TurnBasedTactics.Grid
         {
             if (selectedPosition.HasValue && selectedPosition.Value == gridPosition)
             {
-                return selectedColor;
+                return selectedFill;
             }
 
             if (hoverPosition.HasValue && hoverPosition.Value == gridPosition)
             {
-                return hoverColor;
+                return hoverFill;
             }
 
             int index = ToIndex(gridPosition);
@@ -248,15 +375,15 @@ namespace TurnBasedTactics.Grid
             levelGrid.TryGetGridObject(gridPosition, out GridObject gridObject);
             if (gridObject.IsObstacle)
             {
-                return obstacleColor;
+                return obstacleFill;
             }
 
             if (!gridObject.HasOccupant)
             {
-                return walkableColor;
+                return walkableFill;
             }
 
-            return OccupantHiddenQuery != null && OccupantHiddenQuery(gridObject.GetOccupant()) ? walkableColor : occupiedColor;
+            return OccupantHiddenQuery != null && OccupantHiddenQuery(gridObject.GetOccupant()) ? walkableFill : occupiedFill;
         }
 
         private int ToIndex(GridPosition gridPosition) => gridPosition.x * levelGrid.Height + gridPosition.z;

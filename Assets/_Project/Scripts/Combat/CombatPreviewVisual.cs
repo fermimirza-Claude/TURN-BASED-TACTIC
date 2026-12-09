@@ -212,13 +212,20 @@ namespace TurnBasedTactics.Combat
                 line.endWidth = lineWidth;
                 activeLines.Add(line);
 
-                TextMesh label = labelPool.Get();
-                label.transform.position = levelGrid.GetWorldPosition(enemy.GridPosition) + Vector3.up * 2.4f;
-                label.text = result.HasLineOfSight
-                    ? $"{result.VisiblePoints}/{result.TotalPoints} terlihat\nCover: {CoverLabel(result.TargetCover)}"
-                    : "Tidak terlihat";
-                label.color = color;
-                activeLabels.Add(label);
+                // Tahap 20: label teks "x/6 terlihat | Cover" adalah alat debug. Warna garis LoS sudah membawa info yang sama
+                // untuk pemain; label hanya ada di Editor/Development dan default mati (menu "Label Debug Dunia").
+#if UNITY_EDITOR || DEBUG
+                if (Debugging.DebugWorldLabels.Enabled)
+                {
+                    TextMesh label = labelPool.Get();
+                    label.transform.position = levelGrid.GetWorldPosition(enemy.GridPosition) + Vector3.up * 2.4f;
+                    label.text = result.HasLineOfSight
+                        ? $"{result.VisiblePoints}/{result.TotalPoints} terlihat\nCover: {CoverLabel(result.TargetCover)}"
+                        : "Tidak terlihat";
+                    label.color = color;
+                    activeLabels.Add(label);
+                }
+#endif
             }
 
             return shootable;

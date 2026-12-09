@@ -47,16 +47,16 @@ namespace TurnBasedTactics.Actions
         [Tooltip("Geser kamera ke unit yang dipilih.")]
         [SerializeField] private bool focusCameraOnSelect = true;
 
-        [Header("Warna Jangkauan per AP (index 0 = 1 AP)")]
-        [SerializeField] private Color[] actionPointBandColors =
-        {
-            new Color(0.2f, 0.75f, 1f, 0.45f),
-            new Color(0.2f, 0.45f, 1f, 0.45f),
-            new Color(0.45f, 0.3f, 1f, 0.45f),
-            new Color(0.7f, 0.25f, 0.9f, 0.45f)
-        };
+        // Tahap 20: 4 pita warna per AP (ungu/biru pekat) diganti 2 area: GERAK (masih bisa menembak setelahnya)
+        // dan DASH (sisa AP tidak cukup untuk menembak). Isian tipis + outline digambar GridSystemVisual.
+        [Header("Warna Jangkauan (Tahap 20)")]
+        [Tooltip("Area gerak biasa: setelah bergerak unit masih punya AP untuk menembak.")]
+        [SerializeField] private Color moveRangeColor = new Color(0.3f, 0.85f, 1f, 0.28f);
 
-        [SerializeField] private Color pathPreviewColor = new Color(1f, 0.85f, 0.15f, 0.75f);
+        [Tooltip("Warna sekunder KHUSUS jangkauan dash: sisa AP setelah bergerak < biaya tembak.")]
+        [SerializeField] private Color dashRangeColor = new Color(1f, 0.68f, 0.2f, 0.26f);
+
+        [SerializeField] private Color pathPreviewColor = new Color(1f, 0.9f, 0.3f, 0.55f);
 
         [Tooltip("Layer hitbox unit (default: layer 8 'Unit'). Tap di badan unit diutamakan daripada tile di belakangnya.")]
         [SerializeField] private LayerMask unitTapMask = 1 << 8;
@@ -79,7 +79,8 @@ namespace TurnBasedTactics.Actions
         private readonly List<GridPosition> reachable = new List<GridPosition>(256);
         private readonly HashSet<GridPosition> reachableSet = new HashSet<GridPosition>();
         private readonly List<GridPosition> previewPath = new List<GridPosition>(64);
-        private readonly List<List<GridPosition>> bands = new List<List<GridPosition>>();
+        private readonly List<GridPosition> moveTiles = new List<GridPosition>(128);
+        private readonly List<GridPosition> dashTiles = new List<GridPosition>(128);
 
         // --- Undo gerak (Tahap 15)
         private Unit undoUnit;
@@ -657,46 +658,42 @@ namespace TurnBasedTactics.Actions
                 return;
             }
 
-            // Kelompokkan tile berdasarkan berapa AP yang dibutuhkan (1 AP, 2 AP, ...).
-            // Biaya dihitung ulang dari flood fill terakhir; jalankan flood fill lagi bila
-            // pencarian terakhir adalah A* preview.
+            // Kelompokkan tile: GERAK bila sisa AP setelah bergerak masih cukup untuk menembak, selain itu DASH.
+            // Biaya dihitung ulang dari flood fill terakhir; jalankan flood fill lagi bila pencarian terakhir A* preview.
             pathfinder.GetReachablePositions(selectedUnit.GridPosition, selectedUnit.GetMaxMoveCost(), selectedUnit, reachable);
 
-            int maxAp = selectedUnit.MaxActionPoints;
-            while (bands.Count < maxAp)
-            {
-                bands.Add(new List<GridPosition>(64));
-            }
-
-            for (int b = 0; b < bands.Count; b++)
-            {
-                bands[b].Clear();
-            }
-
+            moveTiles.Clear();
+            dashTiles.Clear();
+            int availableAp = selectedUnit.ActionPoints;
+            int shotCost = selectedUnit.ShotCost;
             for (int i = 0; i < reachable.Count; i++)
             {
                 int cost = pathfinder.GetCostFromLastSearch(reachable[i]);
                 int apCost = selectedUnit.GetActionPointCostForPath(cost);
-                if (apCost >= 1 && apCost <= bands.Count)
+                if (apCost < 1)
                 {
-                    bands[apCost - 1].Add(reachable[i]);
+                    continue;
                 }
+
+                // Unit tanpa senjata (shotCost 0): semua tile = gerak biasa.
+                bool dash = shotCost > 0 && availableAp - apCost < shotCost;
+                (dash ? dashTiles : moveTiles).Add(reachable[i]);
             }
 
-            for (int b = 0; b < bands.Count; b++)
+            // Urutan penting: dua panggilan = dua grup outline (garis di batas gerak|dash).
+            if (moveTiles.Count > 0)
             {
-                if (bands[b].Count > 0)
-                {
-                    Color color = actionPointBandColors.Length > 0
-                        ? actionPointBandColors[Mathf.Min(b, actionPointBandColors.Length - 1)]
-                        : Color.cyan;
-                    gridVisual.ShowOverlay(bands[b], color);
-                }
+                gridVisual.ShowOverlay(moveTiles, moveRangeColor);
+            }
+
+            if (dashTiles.Count > 0)
+            {
+                gridVisual.ShowOverlay(dashTiles, dashRangeColor);
             }
 
             if (hasPreview)
             {
-                gridVisual.ShowOverlay(previewPath, pathPreviewColor);
+                gridVisual.ShowOverlay(previewPath, pathPreviewColor, GridSystemVisual.OverlayStyle.Path);
             }
 
             gridVisual.SetSelected(selectedUnit.GridPosition);

@@ -76,6 +76,11 @@ namespace TurnBasedTactics.Abilities
             {
                 root.AddComponent<TurnBasedTactics.Visuals.UnitVisualController>().Configure(definition.VisualProfile);
             }
+            else
+            {
+                // Tahap 20: unit primitive tanpa profil tetap mendapat rim light tim (profil: diterapkan controller).
+                UnitRimStyle.Apply(root, enemy);
+            }
 
             root.SetActive(true);
             return unit;

@@ -4,13 +4,19 @@
 //   t      = saturate(N·L) * shadowAttenuation          // 0 = gelap penuh, 1 = terang penuh
 //   band   = Σ smoothstep(i/steps - w, i/steps + w, t) / (steps-1),  i = 1..steps-1
 //            → kuantisasi t menjadi 2 atau 3 tingkat (0, [0.5], 1) dengan tepi selebar w (anti-aliasing kecil).
-//   light  = max(lerp(_ShadowTint, mainLight.color, band) + SH(N) * _AmbientStrength, _MinLight)
-//   rim    = (1 - saturate(N·V))^_RimPower * _RimStrength * lerp(0.6, 1, band)   // rim sedikit redup di sisi gelap
+//   light  = max(lerp(_ShadowTint, mainLight.color, band) + SH(N) * _AmbientStrength, max(_MinLight, _TBT_MinLightGlobal))
+//   rim    = (1 - saturate(N·V))^_RimPower * _RimStrength * lerp(0.6, 1, band) * (1 + _TBT_RimBoost)
+//            // rim sedikit redup di sisi gelap; _TBT_RimBoost dinaikkan MapBuilder di peta gelap (senja/malam)
 //   warna  = albedo * light + rim * _RimColor, lalu fog (MixFog).
 //
 // Albedo = _BaseMap * _BaseColor (* vertex color jika _VERTEX_COLOR menyala; matikan untuk primitive tanpa vertex color).
 // Atlas palet 256x256 (Tahap 17a) bekerja lewat tiling/offset _BaseMap_ST; MaterialPropertyBlock juga didukung.
 // SRP Batcher: semua properti material ada di CBUFFER UnityPerMaterial yang sama di semua pass.
+// Tahap 20:
+//  - _TBT_MinLightGlobal / _TBT_RimBoost = properti GLOBAL (Shader.SetGlobalFloat dari MapBuilder per waktu/biome),
+//    di luar CBUFFER → tidak memecah SRP Batcher. Default 0 = perilaku lama.
+//  - _ALPHATEST_ON (shader_feature): alpha clip untuk decal lantai (retakan, rumput, lendir). Varian ini hanya ikut build
+//    bila ada material ASET yang menyalakannya (M_MapDecal dibuat Stage20VisualPassSetup).
 Shader "TBT/Toon"
 {
     Properties
@@ -26,6 +32,8 @@ Shader "TBT/Toon"
         _RimPower ("Rim Power", Range(0.5, 8)) = 3
         _RimStrength ("Rim Strength", Range(0, 1)) = 0.35
         [Toggle(_VERTEX_COLOR)] _UseVertexColor ("Use Vertex Color", Float) = 0
+        [Toggle(_ALPHATEST_ON)] _AlphaClip ("Alpha Clip (decal)", Float) = 0
+        _Cutoff ("Alpha Cutoff", Range(0, 1)) = 0.5
     }
 
     SubShader
@@ -51,7 +59,13 @@ Shader "TBT/Toon"
             half _RimPower;
             half _RimStrength;
             half _UseVertexColor;
+            half _AlphaClip;
+            half _Cutoff;
         CBUFFER_END
+
+        // Global (bukan per material): diatur MapBuilder sesuai waktu & biome.
+        half _TBT_MinLightGlobal;
+        half _TBT_RimBoost;
         ENDHLSL
 
         // ------------------------------------------------------------------
@@ -73,6 +87,7 @@ Shader "TBT/Toon"
             #pragma multi_compile_fog
             #pragma multi_compile_instancing
             #pragma shader_feature_local _VERTEX_COLOR
+            #pragma shader_feature_local_fragment _ALPHATEST_ON
 
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
 
@@ -132,6 +147,9 @@ Shader "TBT/Toon"
                 #if defined(_VERTEX_COLOR)
                     albedo *= input.color;
                 #endif
+                #if defined(_ALPHATEST_ON)
+                    clip(albedo.a - _Cutoff);
+                #endif
 
                 half3 normalWS = normalize(input.normalWS);
                 float4 shadowCoord = TransformWorldToShadowCoord(input.positionWS);
@@ -144,10 +162,11 @@ Shader "TBT/Toon"
                 half3 lighting = lerp(_ShadowTint.rgb * mainLight.color, mainLight.color, band);
                 lighting += SampleSH(normalWS) * _AmbientStrength;
                 // Lantai bawah: di peta malam unit tetap terbaca di layar HP (siluet tidak jadi hitam pekat).
-                lighting = max(lighting, _MinLight.xxx);
+                lighting = max(lighting, max(_MinLight, _TBT_MinLightGlobal).xxx);
 
                 half3 viewWS = normalize(GetWorldSpaceViewDir(input.positionWS));
-                half rim = pow(1.0h - saturate(dot(normalWS, viewWS)), _RimPower) * _RimStrength * lerp(0.6h, 1.0h, band);
+                half rim = pow(1.0h - saturate(dot(normalWS, viewWS)), _RimPower) * _RimStrength * lerp(0.6h, 1.0h, band)
+                         * (1.0h + _TBT_RimBoost);
 
                 half3 color = albedo.rgb * lighting + rim * _RimColor.rgb;
                 color = MixFog(color, input.fogFactor);

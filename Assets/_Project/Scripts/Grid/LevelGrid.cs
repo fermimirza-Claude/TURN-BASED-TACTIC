@@ -123,10 +123,14 @@ namespace TurnBasedTactics.Grid
                 ScanObstacles();
             }
 
-            if (showDebugLabels && width * height <= maxDebugLabelTiles)
+            // Tahap 20: label koordinat/OBSTACLE/HALF COVER hanya ada di Editor & build Development, dan default mati
+            // (nyalakan lewat menu "Label Debug Dunia"). Build Release tidak berisi kode ini sama sekali.
+#if UNITY_EDITOR || DEBUG
+            if (showDebugLabels && Debugging.DebugWorldLabels.Enabled && width * height <= maxDebugLabelTiles)
             {
                 CreateDebugObjects();
             }
+#endif
         }
 
         private void OnDestroy()
@@ -312,6 +316,7 @@ namespace TurnBasedTactics.Grid
         // Debug
         // ------------------------------------------------------------------
 
+#if UNITY_EDITOR || DEBUG
         private void CreateDebugObjects()
         {
             Transform parent = new GameObject("GridDebugLabels").transform;
@@ -332,6 +337,8 @@ namespace TurnBasedTactics.Grid
                 }
             }
         }
+
+#endif
 
         private void OnDrawGizmos()
         {
