@@ -23,7 +23,7 @@ namespace TurnBasedTactics.Abilities
             StatusEffectDefinition status = Random.value < 0.5f ? poison : bleed;
             if (status != null && !target.Abilities.HasStatus(status) && target.Abilities.ApplyStatus(status, owner.Unit))
             {
-                owner.ReportPassive(DisplayName, $"'{target.name}' terkena {status.DisplayName}");
+                owner.ReportPassive(DisplayName, $"inflicts {status.DisplayName} on {target.ClassName}");
             }
         }
     }

@@ -38,7 +38,7 @@ namespace TurnBasedTactics.Abilities
             }
 
             owner.ReactionUsed = true;
-            owner.ReportPassive(DisplayName, $"membalas tembakan '{attacker.name}'");
+            owner.ReportPassive(DisplayName, $"returns fire at {attacker.ClassName}");
             CombatReactions.RequestReturnFire(unit, attacker);
         }
     }

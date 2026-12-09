@@ -80,7 +80,7 @@ namespace TurnBasedTactics.Feedback
             limbBreakStrings = new string[BodyPartTypes.Count];
             for (int i = 0; i < BodyPartTypes.Count; i++)
             {
-                limbBreakStrings[i] = BodyPartTypes.DisplayName((BodyPartType)i).ToUpperInvariant() + " HANCUR!";
+                limbBreakStrings[i] = BodyPartTypes.DisplayName((BodyPartType)i).ToUpperInvariant() + " BROKEN!";
             }
         }
 
@@ -147,7 +147,7 @@ namespace TurnBasedTactics.Feedback
 
         private void HandleUnitDied(Unit unit)
         {
-            ShowText(Head(unit) + Vector3.up * 0.4f, "TUMBANG", config.limbBreakColor, 1.3f);
+            ShowText(Head(unit) + Vector3.up * 0.4f, "DOWN", config.limbBreakColor, 1.3f);
             Shake(config.killShake);
             HitStop();
         }
@@ -176,7 +176,7 @@ namespace TurnBasedTactics.Feedback
         {
             if (limbs.Unit != null)
             {
-                ShowText(Head(limbs.Unit), "DITAHAN", config.blockedColor, 0.75f);
+                ShowText(Head(limbs.Unit), "BLOCKED", config.blockedColor, 0.75f);
             }
         }
 
@@ -198,14 +198,14 @@ namespace TurnBasedTactics.Feedback
             }
 
             // String nama organ sudah ada di asset (tanpa alokasi baru); "HANCUR" digabung sekali per organ (jarang).
-            ShowText(Head(boss.Unit) + Vector3.up * 0.8f, boss.GetLimbName(index) + " HANCUR!", config.limbBreakColor, 1.5f);
+            ShowText(Head(boss.Unit) + Vector3.up * 0.8f, boss.GetLimbName(index).ToUpperInvariant() + " BROKEN!", config.limbBreakColor, 1.5f);
             Shake(config.limbBreakShake);
             HitStop();
         }
 
         private void HandleBossMinions(TurnBasedTactics.Boss.BossAnatomy boss, int count)
         {
-            ShowText(Head(boss.Unit) + Vector3.up * 0.8f, "TELUR MENETAS!", config.armorShredColor, 1.3f);
+            ShowText(Head(boss.Unit) + Vector3.up * 0.8f, "EGG HATCHED!", config.armorShredColor, 1.3f);
             Shake(config.explosionShake);
         }
 
@@ -219,6 +219,7 @@ namespace TurnBasedTactics.Feedback
             ShowText(position, Number(damageStrings, amount), config.environmentColor, 0.8f);
             if (destroyed)
             {
+                ShowText(position + Vector3.up * 0.3f, "COVER BROKEN!", config.limbBreakColor, 1f);
                 Shake(config.limbBreakShake);
             }
         }

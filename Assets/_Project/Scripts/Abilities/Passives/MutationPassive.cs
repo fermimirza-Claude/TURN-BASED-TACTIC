@@ -86,7 +86,7 @@ namespace TurnBasedTactics.Abilities
 
             if (target.Abilities.ApplyStatus(onHitStatus, owner.Unit))
             {
-                owner.ReportPassive(DisplayName, $"'{target.name}' terkena {onHitStatus.DisplayName}");
+                owner.ReportPassive(DisplayName, $"inflicts {onHitStatus.DisplayName} on {target.ClassName}");
             }
         }
 

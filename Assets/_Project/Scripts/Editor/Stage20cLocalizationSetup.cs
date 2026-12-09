@@ -14,7 +14,7 @@ namespace TurnBasedTactics.EditorTools
     [InitializeOnLoad]
     public static class Stage20cLocalizationSetup
     {
-        private const string MarkerPath = "Assets/_Project/Scenes/.stage20c_done";
+        private const string MarkerPath = "Assets/_Project/Scenes/.stage20c2_done";
         private const string AutoRunSessionKey = "TBT_Stage20cAutoRunChecked";
 
         private readonly struct Entry
@@ -37,6 +37,7 @@ namespace TurnBasedTactics.EditorTools
 
         private static readonly Entry[] Entries =
         {
+            new Entry("ID_FragGrenade", "Frag Grenade", "buttonLabel", "GRENADE", null),
             new Entry("SE_Panic", "Panic", "shortLabel", "PANIC", null),
             new Entry("SE_Burn", "Burning", "shortLabel", "BURN", null),
             new Entry("SE_Acid", "Acid", "shortLabel", "ACID", null),

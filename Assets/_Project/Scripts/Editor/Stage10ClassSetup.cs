@@ -63,7 +63,7 @@ namespace TurnBasedTactics.EditorTools
         [MenuItem("Tools/Turn Based Tactics/Setup Tahap 10 (Kelas & Skill)")]
         private static void BuildFromMenu() => Build();
 
-        [MenuItem("Tools/Turn Based Tactics/Simulasi Kelas Acak (40 pertempuran)")]
+        [MenuItem("Tools/Turn Based Tactics/Simulasi Kelas Acak (5 pertempuran)")]
         private static void RunClassSimulation()
         {
             if (EditorApplication.isPlaying)
@@ -78,7 +78,7 @@ namespace TurnBasedTactics.EditorTools
             }
 
             EditorSceneManager.OpenScene(Stage1SceneSetup.ScenePath, OpenSceneMode.Single);
-            EditorPrefs.SetInt(AutoBattleSimulator.RequestKey, 40);
+            EditorPrefs.SetInt(AutoBattleSimulator.RequestKey, 5); // Fermi 2026-12-09: 5 game cukup (40 terlalu lama)
             EditorApplication.EnterPlaymode();
         }
 

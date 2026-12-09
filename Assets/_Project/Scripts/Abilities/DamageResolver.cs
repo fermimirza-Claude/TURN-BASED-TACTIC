@@ -62,7 +62,7 @@ namespace TurnBasedTactics.Abilities
                         if (destroyed > 0)
                         {
                             attackerAbilities.ReportPassive("Armor Break",
-                                $"armor {BodyPartTypes.DisplayName(part.Value)} '{target.name}' hancur (-{destroyed})");
+                                $"{target.ClassName} {BodyPartTypes.DisplayName(part.Value)} armor shredded (-{destroyed})");
                         }
                     }
 

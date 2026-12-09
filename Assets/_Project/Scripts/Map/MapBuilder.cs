@@ -126,6 +126,9 @@ namespace TurnBasedTactics.Map
 
             if (request == null || levelGrid == null || chunkLibrary.Length == 0)
             {
+                // Tahap 20 Pass 4: peta uji buatan tangan (Play langsung, simulasi balancing) tetap memakai primitive
+                // ber-collider yang sama (gameplay & hasil simulasi identik), tetapi tampilannya ikut model low-poly.
+                SkinLegacyCovers();
                 return;
             }
 
@@ -753,6 +756,90 @@ namespace TurnBasedTactics.Map
 
             TileKind kind = layout.GetKind(x, z);
             return kind == TileKind.HalfCover || kind == TileKind.FullCover;
+        }
+
+        /// <summary>
+        /// Peta uji Battle_Test: setiap CoverObject primitive (kubus/silinder) diberi model prosedural yang
+        /// diskalakan ke ukuran kotak aslinya (bounds renderer), sehingga bentuk/ukuran hitbox tidak berubah.
+        /// Jenis model: ExplosiveBarrel → tong; Half → karung pasir/barrier; Full → dinding/kontainer.
+        /// </summary>
+        private void SkinLegacyCovers()
+        {
+            if (!proceduralProps || propMaterial == null)
+            {
+                return;
+            }
+
+#if UNITY_6000_6_OR_NEWER
+            CoverObject[] covers = FindObjectsByType<CoverObject>(FindObjectsInactive.Exclude);
+#else
+            CoverObject[] covers = FindObjectsByType<CoverObject>(FindObjectsInactive.Exclude, FindObjectsSortMode.None);
+#endif
+            System.Random random = new System.Random(12345); // deterministik: tampilan peta uji selalu sama
+            List<Vector4> blobs = new List<Vector4>(covers.Length);
+            int skinned = 0;
+            for (int i = 0; i < covers.Length; i++)
+            {
+                CoverObject cover = covers[i];
+                MeshRenderer hostRenderer = cover.GetComponent<MeshRenderer>();
+                MeshFilter filter = cover.GetComponent<MeshFilter>();
+                if (hostRenderer == null || filter == null || !hostRenderer.enabled || cover.transform.Find("Model") != null)
+                {
+                    continue; // sudah punya model / bukan primitive
+                }
+
+                Bounds bounds = hostRenderer.bounds;
+                ProceduralProps.Kind kind;
+                if (cover.GetComponent<ExplosiveBarrel>() != null)
+                {
+                    kind = ProceduralProps.Kind.Barrel;
+                }
+                else if (cover.CoverType == CoverType.Full)
+                {
+                    kind = PickFullCoverKind(random);
+                }
+                else
+                {
+                    kind = random.Next(3) == 0 ? ProceduralProps.Kind.Barrier : ProceduralProps.Kind.Sandbag;
+                }
+
+                Mesh mesh = ProceduralProps.Get(kind, levelGrid != null ? levelGrid.CellSize : 2f);
+                Vector3 meshSize = mesh.bounds.size;
+                // Model memanjang di sumbu X. Bila kotak asli lebih panjang di Z, putar 90°.
+                bool alongZ = bounds.size.z > bounds.size.x * 1.15f;
+                float targetX = alongZ ? bounds.size.z : bounds.size.x;
+                float targetZ = alongZ ? bounds.size.x : bounds.size.z;
+
+                GameObject visual = new GameObject("Model");
+                visual.layer = cover.gameObject.layer;
+                visual.transform.SetPositionAndRotation(new Vector3(bounds.center.x, bounds.min.y, bounds.center.z),
+                    Quaternion.Euler(0f, alongZ ? 90f : 0f, 0f));
+                visual.transform.localScale = new Vector3(
+                    targetX / Mathf.Max(0.01f, meshSize.x),
+                    bounds.size.y / Mathf.Max(0.01f, meshSize.y),
+                    targetZ / Mathf.Max(0.01f, meshSize.z));
+                visual.transform.SetParent(cover.transform, true);
+                visual.AddComponent<MeshFilter>().sharedMesh = mesh;
+                MeshRenderer renderer = visual.AddComponent<MeshRenderer>();
+                renderer.sharedMaterial = propMaterial;
+                renderer.lightProbeUsage = LightProbeUsage.Off;
+                renderer.reflectionProbeUsage = ReflectionProbeUsage.Off;
+
+                // Warna dasar DestructibleCover dibaca dari renderer pertama (host) → putih agar tint rusak benar.
+                hostRenderer.sharedMaterial = propMaterial;
+                hostRenderer.enabled = false;
+                blobs.Add(new Vector4(bounds.center.x, 0f, bounds.center.z, Mathf.Max(bounds.size.x, bounds.size.z) * 1.3f));
+                skinned++;
+            }
+
+            if (blobs.Count > 0)
+            {
+                Mesh shadowMesh = ContactShadow.BuildCombined(blobs, levelGrid != null ? levelGrid.transform.position.y : 0f);
+                ownedMeshes.Add(shadowMesh);
+                ContactShadow.CreateCombinedRenderer(transform, shadowMesh);
+            }
+
+            Debug.Log($"[Map] Peta uji: {skinned} cover/tong primitive diberi model low-poly.");
         }
 
         /// <summary>Semua bayangan kontak cover/barel/batu → 1 mesh, 1 draw call.</summary>

@@ -70,7 +70,7 @@ namespace TurnBasedTactics.EditorTools
             // --- Data item
             GrenadeDefinition grenade = LoadOrCreate<GrenadeDefinition>(GrenadePath);
             SerializedObject g = new SerializedObject(grenade);
-            g.FindProperty("displayName").stringValue = "Granat Frag";
+            g.FindProperty("displayName").stringValue = "Frag Grenade";
             g.FindProperty("buttonLabel").stringValue = "GRANAT";
             g.FindProperty("actionPointCost").intValue = 2;
             g.FindProperty("maxRangeTiles").floatValue = 6f;

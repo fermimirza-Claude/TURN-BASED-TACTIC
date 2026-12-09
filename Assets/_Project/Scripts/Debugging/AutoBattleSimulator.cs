@@ -16,7 +16,7 @@ namespace TurnBasedTactics.Debugging
     /// (akurasi setara pemain manusia yang membidik tengah badan). Proyektil, cover, LoS, limb, Overwatch
     /// semuanya sistem asli, jadi hasilnya mencerminkan game sebenarnya, bukan rumus terpisah.
     ///
-    /// Cara pakai: Tools > Turn Based Tactics > Simulasi Balancing (20 pertempuran).
+    /// Cara pakai: Tools > Turn Based Tactics > Simulasi Balancing (5 pertempuran).
     /// Menu itu menyimpan jumlah pertempuran di EditorPrefs lalu masuk Play mode. Komponen ini aktif HANYA
     /// bila permintaan itu ada; di build / Play biasa ia mematikan diri (tidak ada biaya runtime).
     ///

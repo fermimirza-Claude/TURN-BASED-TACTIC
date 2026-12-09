@@ -235,12 +235,12 @@ namespace TurnBasedTactics.EditorTools
             VolumeProfile profile = AssetDatabase.LoadAssetAtPath<VolumeProfile>(ProfilePath);
             if (profile != null && profile.TryGet(out Bloom bloom))
             {
-                bloom.threshold.Override(0.9f);
-                bloom.intensity.Override(0.45f);
-                bloom.scatter.Override(0.6f);
+                bloom.threshold.Override(1f);
+                bloom.intensity.Override(0.2f);
+                bloom.scatter.Override(0.5f);
                 EditorUtility.SetDirty(bloom);
                 EditorUtility.SetDirty(profile);
-                result += ", bloom 0,9/0,45";
+                result += ", bloom 1.0/0.2";
             }
 
             AssetDatabase.SaveAssets();

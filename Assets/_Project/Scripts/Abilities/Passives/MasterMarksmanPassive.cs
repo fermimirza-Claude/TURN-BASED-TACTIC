@@ -28,6 +28,6 @@ namespace TurnBasedTactics.Abilities
             return stationaryDamageMultiplier;
         }
 
-        public override string GetStatusText(UnitAbilities owner) => owner.MovedThisTurn ? string.Empty : "Diam: akurasi+crit";
+        public override string GetStatusText(UnitAbilities owner) => owner.MovedThisTurn ? string.Empty : "Steady: accuracy + crit";
     }
 }

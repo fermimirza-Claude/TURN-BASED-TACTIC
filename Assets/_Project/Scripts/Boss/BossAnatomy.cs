@@ -147,7 +147,7 @@ namespace TurnBasedTactics.Boss
                 UnitAbilities attacker = info.Attacker != null ? info.Attacker.Abilities : null;
                 if (attacker != null && attacker.HasArmorBreak)
                 {
-                    attacker.ReportPassive("Armor Break", $"armor {GetLimbName(index)} hancur (-{armor[index]})");
+                    attacker.ReportPassive("Armor Break", $"{GetLimbName(index)} armor shredded (-{armor[index]})");
                     armor[index] = 0;
                 }
 

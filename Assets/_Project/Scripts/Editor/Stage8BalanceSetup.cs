@@ -17,7 +17,7 @@ namespace TurnBasedTactics.EditorTools
     /// 1. Otomatis (sekali) / menu "Setup Tahap 8 (Simulator Balancing)": membuat asset profil AI dan memasang
     ///    AutoBattleSimulator di scene. Belum mengubah angka game (supaya bisa diukur baseline-nya dulu).
     /// 2. Menu "Terapkan Balancing Tahap 8": mengisi angka balancing ke asset & scene (aman diulang).
-    /// 3. Menu "Simulasi Balancing (20 pertempuran)": Play mode otomatis AI-vs-AI, hasil di Console.
+    /// 3. Menu "Simulasi Balancing (5 pertempuran)": Play mode otomatis AI-vs-AI, hasil di Console.
     /// </summary>
     [InitializeOnLoad]
     public static class Stage8BalanceSetup
@@ -130,7 +130,7 @@ namespace TurnBasedTactics.EditorTools
                       "Overwatch musuh x1.75, fokus tembak -50%, pemain mulai di belakang cover (1,2) & (3,2).");
         }
 
-        [MenuItem("Tools/Turn Based Tactics/Simulasi Balancing (20 pertempuran)")]
+        [MenuItem("Tools/Turn Based Tactics/Simulasi Balancing (5 pertempuran)")]
         private static void RunSimulation()
         {
             if (EditorApplication.isPlaying)
@@ -145,7 +145,7 @@ namespace TurnBasedTactics.EditorTools
             }
 
             EditorSceneManager.OpenScene(Stage1SceneSetup.ScenePath, OpenSceneMode.Single);
-            EditorPrefs.SetInt(AutoBattleSimulator.RequestKey, 20);
+            EditorPrefs.SetInt(AutoBattleSimulator.RequestKey, 5);
             EditorApplication.EnterPlaymode();
         }
 
@@ -192,7 +192,7 @@ namespace TurnBasedTactics.EditorTools
             EditorSceneManager.MarkSceneDirty(scene);
             EditorSceneManager.SaveScene(scene);
             File.WriteAllText(MarkerPath, "Tahap 8 simulator terpasang.");
-            Debug.Log("[Stage8] Simulator terpasang. Tools > Turn Based Tactics > Simulasi Balancing (20 pertempuran).");
+            Debug.Log("[Stage8] Simulator terpasang. Tools > Turn Based Tactics > Simulasi Balancing (5 pertempuran).");
         }
 
         // ------------------------------------------------------------------

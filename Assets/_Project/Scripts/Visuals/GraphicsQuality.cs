@@ -11,11 +11,11 @@ namespace TurnBasedTactics.Visuals
     /// <summary>
     /// Preset grafis Android (Tahap 19): RENDAH / SEDANG / TINGGI, disimpan di PlayerPrefs.
     ///
-    /// | Preset  | Render scale | Bayangan      | HDR + Bloom | FPS target |
-    /// |---------|--------------|---------------|-------------|------------|
-    /// | Rendah  | 0.7          | mati          | mati        | 30         |
-    /// | Sedang  | 0.85         | 25 m          | aktif       | 30         |
-    /// | Tinggi  | 1.0          | 40 m          | aktif       | 60         |
+    /// | Preset  | Render scale | Bayangan      | HDR + Bloom | MSAA | FPS target |
+    /// |---------|--------------|---------------|-------------|------|------------|
+    /// | LOW     | 0.7          | mati          | mati        | mati | 30         |
+    /// | MED     | 0.85         | 25 m          | aktif       | 2x   | 30         |
+    /// | HIGH    | 1.0          | 40 m          | aktif       | 4x   | 60         |
     ///
     /// Game berbasis giliran: 30 FPS sudah mulus untuk kamera & animasi, dan menghemat baterai/panas. Render scale
     /// adalah tuas terbesar di GPU mobile (fill-rate), HUD uGUI tetap tajam karena dirender di resolusi penuh.
@@ -30,12 +30,15 @@ namespace TurnBasedTactics.Visuals
         public const int Medium = 1;
         public const int High = 2;
         private const string PrefsKey = "TBT_GraphicsQuality";
-        private static readonly string[] Names = { "RENDAH", "SEDANG", "TINGGI" };
+        private static readonly string[] Names = { "LOW", "MED", "HIGH" };
 
         private static readonly float[] RenderScales = { 0.7f, 0.85f, 1f };
         private static readonly float[] ShadowDistances = { 0f, 25f, 40f };
         private static readonly bool[] PostEffects = { false, true, true };
         private static readonly int[] FrameRates = { 30, 30, 60 };
+        // Tahap 20 Pass 4: MSAA menghaluskan tepi bergerigi model low-poly (tampak "pecah" tanpa AA).
+        // GPU tile-based Android me-resolve MSAA di memori on-chip → 4x di HIGH relatif murah; LOW tanpa AA.
+        private static readonly int[] MsaaSamples = { 1, 2, 4 };
 
         private static int level = -1;
 #if TBT_URP
@@ -91,6 +94,9 @@ namespace TurnBasedTactics.Visuals
                 asset.renderScale = RenderScales[level];
                 asset.shadowDistance = ShadowDistances[level];
                 asset.supportsHDR = PostEffects[level];
+                asset.msaaSampleCount = MsaaSamples[level];
+                Debug.Log($"[GFX] {Names[level]}: render scale {asset.renderScale:0.##}, MSAA {asset.msaaSampleCount}x, " +
+                          $"bayangan {asset.shadowDistance:0} m, HDR/bloom {(asset.supportsHDR ? "on" : "off")}, {FrameRates[level]} FPS.");
             }
 #endif
             ApplyToScene();

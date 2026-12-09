@@ -19,9 +19,13 @@ namespace TurnBasedTactics.Feedback
             public Color Color;
             public float Scale;
             public bool Active;
+            public Vector3 Origin; // posisi permintaan (sebelum offset tumpukan) untuk mendeteksi teks berdekatan
         }
 
         public static FloatingTextPool Instance { get; private set; }
+
+        /// <summary>Jarak vertikal antar teks yang ditumpuk (meter dunia, ± tinggi satu baris teks).</summary>
+        private const float StackSpacing = 0.5f;
 
         [SerializeField] private GameFeelConfig config;
 
@@ -111,9 +115,29 @@ namespace TurnBasedTactics.Feedback
                 activeCount--;
             }
 
-            // Sebar sedikit acak horizontal supaya angka burst (3 peluru) tidak menumpuk persis.
-            Vector3 jitter = new Vector3(Random.Range(-0.25f, 0.25f), Random.Range(0f, 0.2f), Random.Range(-0.25f, 0.25f));
+            // Tahap 20 Pass 4: antrean vertikal. Teks yang masih "muda" (umur < 55%) di dekat titik yang sama
+            // (jarak horizontal < 1 m) dihitung; teks baru diletakkan di atasnya sejauh StackSpacing per teks,
+            // sehingga "-27", "TORSO BROKEN!", "-5 armor" tersusun ke atas, bukan saling menimpa.
+            int stacked = 0;
+            for (int i = 0; i < entries.Length; i++)
+            {
+                if (i == slot || !entries[i].Active || entries[i].Age > entries[i].Life * 0.55f)
+                {
+                    continue;
+                }
+
+                Vector3 delta = entries[i].Origin - worldPosition;
+                delta.y = 0f;
+                if (delta.sqrMagnitude < 1f)
+                {
+                    stacked++;
+                }
+            }
+
+            // Sebar sedikit horizontal (kecil) supaya angka burst tetap terbaca sebagai beberapa pukulan.
+            Vector3 jitter = new Vector3(Random.Range(-0.15f, 0.15f), stacked * StackSpacing, Random.Range(-0.15f, 0.15f));
             ref Entry entry = ref entries[slot];
+            entry.Origin = worldPosition;
             entry.Active = true;
             entry.Age = 0f;
             entry.Life = config != null ? config.lifetime : 1.1f;
