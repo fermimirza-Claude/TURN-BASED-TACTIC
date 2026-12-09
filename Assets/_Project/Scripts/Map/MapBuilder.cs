@@ -1,3 +1,4 @@
+using TurnBasedTactics.Visuals;
 using System.Collections.Generic;
 using TurnBasedTactics.Abilities;
 using TurnBasedTactics.CameraSystem;
@@ -26,6 +27,7 @@ namespace TurnBasedTactics.Map
     public class MapBuilder : MonoBehaviour, ISpawnZones
     {
         public const string SessionKey = "TBT_ProcMap";
+        public const string ComboSessionKey = "TBT_ProcMapCombo";
 
         /// <summary>Diisi MissionBridge / menu uji sebelum scene pertempuran dimuat.</summary>
         public static MapRequest PendingRequest { get; set; }
@@ -76,6 +78,15 @@ namespace TurnBasedTactics.Map
             {
                 UnityEditor.SessionState.SetBool(SessionKey, false); // sekali pakai
                 request = new MapRequest { seed = System.Environment.TickCount };
+
+                // Menu "Uji Peta: Biome & Waktu Berikutnya" memaksa kombinasi tertentu (indeks 0..11).
+                int combo = UnityEditor.SessionState.GetInt(ComboSessionKey, -1);
+                UnityEditor.SessionState.SetInt(ComboSessionKey, -1);
+                if (combo >= 0)
+                {
+                    request.biome = combo % 4;     // 4 biome
+                    request.timeOfDay = combo % 3; // 3 waktu; 4 dan 3 koprima → 12 kombinasi unik berurutan
+                }
             }
 #endif
             if (request == null && alwaysGenerate)
@@ -434,8 +445,7 @@ namespace TurnBasedTactics.Map
                 return material;
             }
 
-            material = new Material(Shader.Find("Standard")) { name = $"Map_{ColorUtility.ToHtmlStringRGB(color)}", color = color, enableInstancing = true };
-            material.SetFloat("_Glossiness", 0.1f);
+            material = RenderShaders.CreateLit(color, $"Map_{ColorUtility.ToHtmlStringRGB(color)}");
             materials[color] = material;
             return material;
         }

@@ -71,6 +71,9 @@ namespace TurnBasedTactics.Debugging
                 }
             }
 
+            // Uji socket visual (Tahap 17): H helm, J ransel, K senjata (unit terpilih); M penanda sumbu semua socket.
+            HandleSocketTestKeys(selected);
+
             // Cheat boss (Tahap 16): B = hancurkan organ boss berikutnya.
             if (Input.GetKeyDown(KeyCode.B) && TurnBasedTactics.Boss.BossAnatomy.Current != null)
             {
@@ -78,6 +81,49 @@ namespace TurnBasedTactics.Debugging
             }
 #endif
         }
+
+#if UNITY_EDITOR
+        private bool socketMarkersVisible;
+
+        private void HandleSocketTestKeys(Unit selected)
+        {
+            if (Input.GetKeyDown(KeyCode.M))
+            {
+                socketMarkersVisible = !socketMarkersVisible;
+                TurnBasedTactics.Visuals.UnitVisualController[] controllers =
+                    FindObjectsByType<TurnBasedTactics.Visuals.UnitVisualController>(FindObjectsInactive.Exclude
+#if !UNITY_6000_6_OR_NEWER
+                        , FindObjectsSortMode.None
+#endif
+                    );
+                for (int i = 0; i < controllers.Length; i++)
+                {
+                    controllers[i].DebugSetSocketMarkers(socketMarkersVisible);
+                }
+
+                Debug.Log($"[Socket] Penanda socket {(socketMarkersVisible ? "tampil" : "disembunyikan")} di {controllers.Length} unit (merah X, hijau Y, biru Z = depan).");
+            }
+
+            if (selected == null)
+            {
+                return;
+            }
+
+            TurnBasedTactics.Visuals.VisualSocket? socket =
+                Input.GetKeyDown(KeyCode.H) ? TurnBasedTactics.Visuals.VisualSocket.Head
+                : Input.GetKeyDown(KeyCode.J) ? TurnBasedTactics.Visuals.VisualSocket.Back
+                : Input.GetKeyDown(KeyCode.K) ? TurnBasedTactics.Visuals.VisualSocket.Weapon
+                : (TurnBasedTactics.Visuals.VisualSocket?)null;
+            if (socket == null)
+            {
+                return;
+            }
+
+            TurnBasedTactics.Visuals.UnitVisualController visuals = selected.GetComponent<TurnBasedTactics.Visuals.UnitVisualController>();
+            string attached = visuals != null ? visuals.DebugCycleAccessory(socket.Value) : null;
+            Debug.Log($"[Socket] {selected.name} {socket.Value}: {(attached ?? "tidak ada pilihan di profil")}");
+        }
+#endif
 
         private void OnDisable()
         {

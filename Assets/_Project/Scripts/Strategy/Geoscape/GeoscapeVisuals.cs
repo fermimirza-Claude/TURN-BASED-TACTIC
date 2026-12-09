@@ -1,3 +1,4 @@
+using TurnBasedTactics.Visuals;
 using System.Collections.Generic;
 using UnityEngine;
 
@@ -46,8 +47,7 @@ namespace TurnBasedTactics.Strategy
                 return material;
             }
 
-            Shader shader = Shader.Find("Standard");
-            material = new Material(shader) { name = $"Geo_{ColorUtility.ToHtmlStringRGB(color)}", color = color };
+            material = RenderShaders.CreateLit(color, $"Geo_{ColorUtility.ToHtmlStringRGB(color)}");
             opaque[color] = material;
             return material;
         }

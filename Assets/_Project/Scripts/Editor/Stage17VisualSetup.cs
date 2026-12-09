@@ -232,7 +232,7 @@ namespace TurnBasedTactics.EditorTools
             Material material = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (material == null)
             {
-                material = new Material(Shader.Find("Standard"));
+                material = new Material(RenderShaders.Lit);
                 AssetDatabase.CreateAsset(material, path);
             }
 
@@ -304,13 +304,7 @@ namespace TurnBasedTactics.EditorTools
             Material material = AssetDatabase.LoadAssetAtPath<Material>(materialPath);
             if (material == null)
             {
-                Shader shader = Shader.Find("Particles/Standard Unlit");
-                if (shader == null)
-                {
-                    shader = Shader.Find("Unlit/Color");
-                }
-
-                material = new Material(shader);
+                material = new Material(RenderShaders.ParticlesUnlit);
                 AssetDatabase.CreateAsset(material, materialPath);
             }
 

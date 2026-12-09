@@ -159,6 +159,27 @@ namespace TurnBasedTactics.EditorTools
                       $"(level uji disembunyikan saat peta prosedural: {legacy.Count} root).");
         }
 
+        private const string ComboCounterKey = "TBT_ProcMapComboCounter";
+
+        /// <summary>
+        /// Uji visual biome x waktu (cek toon shader + fog/lighting): setiap klik memainkan kombinasi berikutnya
+        /// dari 12 (Haven Siang, Wasteland Senja, Sarang Alien Malam, Markas Pemain Siang, ...).
+        /// </summary>
+        [MenuItem("Tools/Turn Based Tactics/Uji Peta - Biome & Waktu Berikutnya")]
+        private static void PlayNextCombo()
+        {
+            if (EditorApplication.isPlaying || !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+            {
+                return;
+            }
+
+            int combo = SessionState.GetInt(ComboCounterKey, 0);
+            SessionState.SetInt(ComboCounterKey, (combo + 1) % 12);
+            SessionState.SetInt(MapBuilder.ComboSessionKey, combo);
+            Debug.Log($"[MapTest] Kombinasi {combo + 1}/12: biome {(MapBiome)(combo % 4)}, waktu index {combo % 3}");
+            PlayProcedural();
+        }
+
         [MenuItem("Tools/Turn Based Tactics/Uji Peta Prosedural")]
         private static void PlayProcedural()
         {

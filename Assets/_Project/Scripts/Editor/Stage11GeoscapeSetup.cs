@@ -1,3 +1,4 @@
+using TurnBasedTactics.Visuals;
 using System.Collections.Generic;
 using System.IO;
 using TurnBasedTactics.Abilities;
@@ -299,7 +300,7 @@ namespace TurnBasedTactics.EditorTools
             if (material == null)
             {
                 EnsureFolder(Path.GetDirectoryName(path).Replace('\\', '/'));
-                material = new Material(Shader.Find("Standard"));
+                material = new Material(RenderShaders.Lit);
                 AssetDatabase.CreateAsset(material, path);
             }
 

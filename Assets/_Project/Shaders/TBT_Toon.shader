@@ -1,0 +1,275 @@
+// TBT/Toon — shader cel-shading ringan untuk URP (Android, Tahap 17b).
+//
+// Model pencahayaan (per piksel, hanya main light + ambient SH — murah untuk GPU mobile):
+//   t      = saturate(N·L) * shadowAttenuation          // 0 = gelap penuh, 1 = terang penuh
+//   band   = Σ smoothstep(i/steps - w, i/steps + w, t) / (steps-1),  i = 1..steps-1
+//            → kuantisasi t menjadi 2 atau 3 tingkat (0, [0.5], 1) dengan tepi selebar w (anti-aliasing kecil).
+//   light  = max(lerp(_ShadowTint, mainLight.color, band) + SH(N) * _AmbientStrength, _MinLight)
+//   rim    = (1 - saturate(N·V))^_RimPower * _RimStrength * lerp(0.6, 1, band)   // rim sedikit redup di sisi gelap
+//   warna  = albedo * light + rim * _RimColor, lalu fog (MixFog).
+//
+// Albedo = _BaseMap * _BaseColor (* vertex color jika _VERTEX_COLOR menyala; matikan untuk primitive tanpa vertex color).
+// Atlas palet 256x256 (Tahap 17a) bekerja lewat tiling/offset _BaseMap_ST; MaterialPropertyBlock juga didukung.
+// SRP Batcher: semua properti material ada di CBUFFER UnityPerMaterial yang sama di semua pass.
+Shader "TBT/Toon"
+{
+    Properties
+    {
+        [MainTexture] _BaseMap ("Base Map (Palet)", 2D) = "white" {}
+        [MainColor] _BaseColor ("Base Color", Color) = (1, 1, 1, 1)
+        [IntRange] _Steps ("Cel Steps (2/3)", Range(2, 3)) = 3
+        _StepSoftness ("Step Softness", Range(0.001, 0.2)) = 0.02
+        _ShadowTint ("Shadow Tint", Color) = (0.45, 0.48, 0.62, 1)
+        _AmbientStrength ("Ambient Strength", Range(0, 1)) = 0.35
+        _MinLight ("Min Light (keterbacaan malam)", Range(0, 1)) = 0.32
+        _RimColor ("Rim Color", Color) = (1, 1, 1, 1)
+        _RimPower ("Rim Power", Range(0.5, 8)) = 3
+        _RimStrength ("Rim Strength", Range(0, 1)) = 0.35
+        [Toggle(_VERTEX_COLOR)] _UseVertexColor ("Use Vertex Color", Float) = 0
+    }
+
+    SubShader
+    {
+        Tags { "RenderType" = "Opaque" "RenderPipeline" = "UniversalPipeline" "Queue" = "Geometry" }
+        LOD 200
+
+        HLSLINCLUDE
+        #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
+
+        TEXTURE2D(_BaseMap);
+        SAMPLER(sampler_BaseMap);
+
+        CBUFFER_START(UnityPerMaterial)
+            float4 _BaseMap_ST;
+            half4 _BaseColor;
+            half _Steps;
+            half _StepSoftness;
+            half4 _ShadowTint;
+            half _AmbientStrength;
+            half _MinLight;
+            half4 _RimColor;
+            half _RimPower;
+            half _RimStrength;
+            half _UseVertexColor;
+        CBUFFER_END
+        ENDHLSL
+
+        // ------------------------------------------------------------------
+        // Pass utama
+        // ------------------------------------------------------------------
+        Pass
+        {
+            Name "ToonForward"
+            Tags { "LightMode" = "UniversalForward" }
+            Cull Back
+            ZWrite On
+
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma vertex Vert
+            #pragma fragment Frag
+            #pragma multi_compile _ _MAIN_LIGHT_SHADOWS _MAIN_LIGHT_SHADOWS_CASCADE
+            #pragma multi_compile_fragment _ _SHADOWS_SOFT
+            #pragma multi_compile_fog
+            #pragma multi_compile_instancing
+            #pragma shader_feature_local _VERTEX_COLOR
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Lighting.hlsl"
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                float2 uv : TEXCOORD0;
+                half4 color : COLOR;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                float2 uv : TEXCOORD0;
+                float3 positionWS : TEXCOORD1;
+                half3 normalWS : TEXCOORD2;
+                half4 color : TEXCOORD3;
+                half fogFactor : TEXCOORD4;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            Varyings Vert(Attributes input)
+            {
+                Varyings output = (Varyings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_TRANSFER_INSTANCE_ID(input, output);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+
+                VertexPositionInputs positions = GetVertexPositionInputs(input.positionOS.xyz);
+                output.positionCS = positions.positionCS;
+                output.positionWS = positions.positionWS;
+                output.normalWS = TransformObjectToWorldNormal(input.normalOS);
+                output.uv = TRANSFORM_TEX(input.uv, _BaseMap);
+                output.color = input.color;
+                output.fogFactor = ComputeFogFactor(positions.positionCS.z);
+                return output;
+            }
+
+            // Kuantisasi 0..1 menjadi 2 atau 3 tingkat dengan tepi lembut selebar _StepSoftness.
+            half CelBand(half t)
+            {
+                half steps = clamp(round(_Steps), 2.0h, 3.0h);
+                half band = smoothstep(1.0h / steps - _StepSoftness, 1.0h / steps + _StepSoftness, t);
+                // Tingkat ke-2 hanya ada bila steps = 3 (batas di 2/3).
+                band += (steps > 2.5h) ? smoothstep(2.0h / steps - _StepSoftness, 2.0h / steps + _StepSoftness, t) : 0.0h;
+                return band / (steps - 1.0h);
+            }
+
+            half4 Frag(Varyings input) : SV_Target
+            {
+                UNITY_SETUP_INSTANCE_ID(input);
+
+                half4 albedo = SAMPLE_TEXTURE2D(_BaseMap, sampler_BaseMap, input.uv) * _BaseColor;
+                #if defined(_VERTEX_COLOR)
+                    albedo *= input.color;
+                #endif
+
+                half3 normalWS = normalize(input.normalWS);
+                float4 shadowCoord = TransformWorldToShadowCoord(input.positionWS);
+                Light mainLight = GetMainLight(shadowCoord);
+
+                half nDotL = saturate(dot(normalWS, mainLight.direction));
+                half t = nDotL * mainLight.shadowAttenuation;
+                half band = CelBand(t);
+
+                half3 lighting = lerp(_ShadowTint.rgb * mainLight.color, mainLight.color, band);
+                lighting += SampleSH(normalWS) * _AmbientStrength;
+                // Lantai bawah: di peta malam unit tetap terbaca di layar HP (siluet tidak jadi hitam pekat).
+                lighting = max(lighting, _MinLight.xxx);
+
+                half3 viewWS = normalize(GetWorldSpaceViewDir(input.positionWS));
+                half rim = pow(1.0h - saturate(dot(normalWS, viewWS)), _RimPower) * _RimStrength * lerp(0.6h, 1.0h, band);
+
+                half3 color = albedo.rgb * lighting + rim * _RimColor.rgb;
+                color = MixFog(color, input.fogFactor);
+                return half4(color, 1.0h);
+            }
+            ENDHLSL
+        }
+
+        // ------------------------------------------------------------------
+        // Bayangan (dipakai cahaya matahari)
+        // ------------------------------------------------------------------
+        Pass
+        {
+            Name "ShadowCaster"
+            Tags { "LightMode" = "ShadowCaster" }
+            ZWrite On
+            ZTest LEqual
+            ColorMask 0
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma vertex ShadowVert
+            #pragma fragment ShadowFrag
+            #pragma multi_compile_instancing
+            #pragma multi_compile_vertex _ _CASTING_PUNCTUAL_LIGHT_SHADOW
+
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Shadows.hlsl"
+
+            // Diisi URP saat merender shadow map (arah / posisi cahaya yang sedang dirender).
+            float3 _LightDirection;
+            float3 _LightPosition;
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                float3 normalOS : NORMAL;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+            };
+
+            Varyings ShadowVert(Attributes input)
+            {
+                Varyings output;
+                UNITY_SETUP_INSTANCE_ID(input);
+                float3 positionWS = TransformObjectToWorld(input.positionOS.xyz);
+                float3 normalWS = TransformObjectToWorldNormal(input.normalOS);
+
+                #if defined(_CASTING_PUNCTUAL_LIGHT_SHADOW)
+                    float3 lightDirectionWS = normalize(_LightPosition - positionWS);
+                #else
+                    float3 lightDirectionWS = _LightDirection;
+                #endif
+
+                // Geser posisi sepanjang normal & arah cahaya (depth/normal bias dari URP asset) untuk mencegah shadow acne.
+                float4 positionCS = TransformWorldToHClip(ApplyShadowBias(positionWS, normalWS, lightDirectionWS));
+                #if UNITY_REVERSED_Z
+                    positionCS.z = min(positionCS.z, UNITY_NEAR_CLIP_VALUE);
+                #else
+                    positionCS.z = max(positionCS.z, UNITY_NEAR_CLIP_VALUE);
+                #endif
+                output.positionCS = positionCS;
+                return output;
+            }
+
+            half4 ShadowFrag(Varyings input) : SV_Target
+            {
+                return 0;
+            }
+            ENDHLSL
+        }
+
+        // ------------------------------------------------------------------
+        // Depth (depth prepass / depth texture)
+        // ------------------------------------------------------------------
+        Pass
+        {
+            Name "DepthOnly"
+            Tags { "LightMode" = "DepthOnly" }
+            ZWrite On
+            ColorMask R
+            Cull Back
+
+            HLSLPROGRAM
+            #pragma target 3.0
+            #pragma vertex DepthVert
+            #pragma fragment DepthFrag
+            #pragma multi_compile_instancing
+
+            struct Attributes
+            {
+                float4 positionOS : POSITION;
+                UNITY_VERTEX_INPUT_INSTANCE_ID
+            };
+
+            struct Varyings
+            {
+                float4 positionCS : SV_POSITION;
+                UNITY_VERTEX_OUTPUT_STEREO
+            };
+
+            Varyings DepthVert(Attributes input)
+            {
+                Varyings output = (Varyings)0;
+                UNITY_SETUP_INSTANCE_ID(input);
+                UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(output);
+                output.positionCS = TransformObjectToHClip(input.positionOS.xyz);
+                return output;
+            }
+
+            half DepthFrag(Varyings input) : SV_Target
+            {
+                return input.positionCS.z;
+            }
+            ENDHLSL
+        }
+    }
+
+    // Tanpa URP shader ini tidak didukung → Unity memakai fallback agar tidak pink.
+    FallBack "Diffuse"
+}

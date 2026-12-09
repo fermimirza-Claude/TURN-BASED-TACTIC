@@ -1,3 +1,4 @@
+using TurnBasedTactics.Visuals;
 using System.Collections.Generic;
 using System.IO;
 using TurnBasedTactics.Abilities;
@@ -80,7 +81,7 @@ namespace TurnBasedTactics.EditorTools
                     AssetDatabase.CreateFolder("Assets/_Project", "Materials");
                 }
 
-                barrelMaterial = new Material(Shader.Find("Standard")) { color = new Color(0.85f, 0.18f, 0.1f, 1f) };
+                barrelMaterial = new Material(RenderShaders.Lit) { color = new Color(0.85f, 0.18f, 0.1f, 1f) };
                 AssetDatabase.CreateAsset(barrelMaterial, BarrelMaterialPath);
             }
 

@@ -1,3 +1,4 @@
+using TurnBasedTactics.Visuals;
 using System.Collections.Generic;
 using TurnBasedTactics.Data;
 using TurnBasedTactics.Grid;
@@ -34,13 +35,8 @@ namespace TurnBasedTactics.Abilities
                 return material;
             }
 
-            Shader shader = Shader.Find("Standard");
-            if (shader == null)
-            {
-                shader = Shader.Find("Diffuse");
-            }
-
-            material = new Material(shader) { name = $"Unit_{ColorUtility.ToHtmlStringRGB(color)} (Runtime)", color = color };
+            // RenderShaders memilih TBT/Toon (URP) atau Standard (Built-in).
+            material = RenderShaders.CreateLit(color, $"Unit_{ColorUtility.ToHtmlStringRGB(color)} (Runtime)");
             materials[color] = material;
             return material;
         }

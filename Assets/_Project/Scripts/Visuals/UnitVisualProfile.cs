@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using TurnBasedTactics.Abilities;
 using TurnBasedTactics.Data;
@@ -91,6 +92,24 @@ namespace TurnBasedTactics.Visuals
             return placeholderSocketPositions != null && index < placeholderSocketPositions.Length
                 ? placeholderSocketPositions[index]
                 : Vector3.zero;
+        }
+
+        /// <summary>Semua prefab senjata unik (default + per WeaponDefinition) — untuk uji socket.</summary>
+        public void CollectWeaponPrefabs(List<GameObject> output)
+        {
+            output.Clear();
+            if (defaultWeapon != null)
+            {
+                output.Add(defaultWeapon);
+            }
+
+            for (int i = 0; i < weapons.Length; i++)
+            {
+                if (weapons[i].prefab != null && !output.Contains(weapons[i].prefab))
+                {
+                    output.Add(weapons[i].prefab);
+                }
+            }
         }
 
         public GameObject GetWeaponPrefab(WeaponDefinition weapon)

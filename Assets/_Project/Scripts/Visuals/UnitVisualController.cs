@@ -34,6 +34,7 @@ namespace TurnBasedTactics.Visuals
         private GameObject model;
         private GameObject helmet;
         private GameObject weapon;
+        private GameObject backpack;
         private int paletteRow;
         private bool built;
 
@@ -180,7 +181,7 @@ namespace TurnBasedTactics.Visuals
             // di setiap misi tanpa perlu menyimpan pilihan di save.
             uint seed = StableHash(unit.name);
             helmet = Attach(Pick(profile.Helmets, seed), VisualSocket.Head, Vector3.zero, Vector3.zero);
-            Attach(Pick(profile.Backpacks, seed / 7u), VisualSocket.Back, Vector3.zero, Vector3.zero);
+            backpack = Attach(Pick(profile.Backpacks, seed / 7u), VisualSocket.Back, Vector3.zero, Vector3.zero);
 
             WeaponDefinition weaponDefinition = unit.Definition != null ? unit.Definition.PrimaryWeapon : null;
             if (weaponDefinition != null && !unit.Definition.IsDeployable)
@@ -262,6 +263,132 @@ namespace TurnBasedTactics.Visuals
                 PaletteMaterialCache.Apply(renderers[i], profile.Palette, paletteRow);
             }
         }
+
+#if UNITY_EDITOR || DEBUG
+        // ------------------------------------------------------------------
+        // Uji socket (Editor/Development) — dipanggil DebugTurnHud:
+        //   H = helm berikutnya, J = ransel berikutnya, K = senjata berikutnya (unit terpilih),
+        //   M = tampil/sembunyikan penanda sumbu di semua socket semua unit.
+        // Penanda: batang merah = +X (kanan), hijau = +Y (atas), biru = +Z (depan). Aksesori menempel di titik
+        // pusat penanda dengan rotasi lokal 0 → kalau batang biru tidak menunjuk ke depan unit, rotasi socket di
+        // Blender salah (lihat Docs/BlenderToUnity_Guide.md).
+        // ------------------------------------------------------------------
+
+        private static readonly List<GameObject> DebugPrefabs = new List<GameObject>(8);
+        private static Material[] debugAxisMaterials;
+        private readonly GameObject[] debugMarkers = new GameObject[VisualSockets.Count];
+        private readonly int[] debugIndex = new int[VisualSockets.Count];
+
+        /// <summary>Ganti aksesori di socket ke pilihan berikutnya dari profil. Mengembalikan nama prefab baru.</summary>
+        public string DebugCycleAccessory(VisualSocket socket)
+        {
+            if (!built)
+            {
+                return null;
+            }
+
+            DebugPrefabs.Clear();
+            switch (socket)
+            {
+                case VisualSocket.Head:
+                    DebugPrefabs.AddRange(profile.Helmets);
+                    break;
+                case VisualSocket.Back:
+                    DebugPrefabs.AddRange(profile.Backpacks);
+                    break;
+                case VisualSocket.Weapon:
+                    profile.CollectWeaponPrefabs(DebugPrefabs);
+                    break;
+                default:
+                    return null;
+            }
+
+            DebugPrefabs.RemoveAll(prefab => prefab == null);
+            if (DebugPrefabs.Count == 0)
+            {
+                return null;
+            }
+
+            int index = debugIndex[(int)socket] = (debugIndex[(int)socket] + 1) % DebugPrefabs.Count;
+            GameObject next = Attach(DebugPrefabs[index], socket, Vector3.zero, Vector3.zero);
+            switch (socket)
+            {
+                case VisualSocket.Head:
+                    if (helmet != null) Destroy(helmet);
+                    helmet = next;
+                    break;
+                case VisualSocket.Back:
+                    if (backpack != null) Destroy(backpack);
+                    backpack = next;
+                    break;
+                default:
+                    if (weapon != null) Destroy(weapon);
+                    weapon = next;
+                    break;
+            }
+
+            return DebugPrefabs[index].name;
+        }
+
+        /// <summary>Tampilkan/sembunyikan penanda sumbu XYZ di keempat socket.</summary>
+        public void DebugSetSocketMarkers(bool visible)
+        {
+            if (!built)
+            {
+                return;
+            }
+
+            for (int i = 0; i < VisualSockets.Count; i++)
+            {
+                if (visible && debugMarkers[i] == null && sockets[i] != null)
+                {
+                    debugMarkers[i] = CreateAxisMarker(sockets[i]);
+                }
+
+                if (debugMarkers[i] != null)
+                {
+                    debugMarkers[i].SetActive(visible);
+                }
+            }
+        }
+
+        private GameObject CreateAxisMarker(Transform socket)
+        {
+            if (debugAxisMaterials == null)
+            {
+                debugAxisMaterials = new[]
+                {
+                    RenderShaders.CreateLit(new Color(1f, 0.2f, 0.2f), "SocketAxisX"),
+                    RenderShaders.CreateLit(new Color(0.2f, 1f, 0.3f), "SocketAxisY"),
+                    RenderShaders.CreateLit(new Color(0.25f, 0.45f, 1f), "SocketAxisZ")
+                };
+            }
+
+            GameObject root = new GameObject("SocketMarker");
+            root.transform.SetParent(socket, false);
+            const float length = 0.3f;
+            const float thickness = 0.025f;
+            Vector3[] scales = { new Vector3(length, thickness, thickness), new Vector3(thickness, length, thickness), new Vector3(thickness, thickness, length) };
+            for (int axis = 0; axis < 3; axis++)
+            {
+                GameObject bar = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                Destroy(bar.GetComponent<Collider>());
+                bar.transform.SetParent(root.transform, false);
+                bar.transform.localScale = scales[axis];
+                Vector3 offset = Vector3.zero;
+                offset[axis] = length * 0.5f; // batang mulai dari titik socket ke arah sumbu positif
+                bar.transform.localPosition = offset;
+                bar.GetComponent<Renderer>().sharedMaterial = debugAxisMaterials[axis];
+            }
+
+            GameObject center = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+            Destroy(center.GetComponent<Collider>());
+            center.transform.SetParent(root.transform, false);
+            center.transform.localScale = Vector3.one * 0.07f;
+            center.GetComponent<Renderer>().sharedMaterial = debugAxisMaterials[1];
+            return root;
+        }
+#endif
 
         // ------------------------------------------------------------------
         // Event limb

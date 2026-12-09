@@ -1,3 +1,4 @@
+using TurnBasedTactics.Visuals;
 using System.Collections.Generic;
 using System.IO;
 using TurnBasedTactics.CameraSystem;
@@ -247,7 +248,8 @@ namespace TurnBasedTactics.EditorTools
                 return material;
             }
 
-            Shader shader = Shader.Find(shaderName);
+            // "Standard" dipetakan ke RenderShaders.Lit supaya setup lama tetap benar setelah migrasi URP.
+            Shader shader = shaderName == "Standard" ? RenderShaders.Lit : Shader.Find(shaderName);
             if (shader == null)
             {
                 Debug.LogWarning($"[Stage1SceneSetup] Shader '{shaderName}' tidak ditemukan, memakai Sprites/Default.");
