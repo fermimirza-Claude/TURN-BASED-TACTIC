@@ -59,6 +59,7 @@ namespace TurnBasedTactics.UI
         private Font font;
         private GameObject passivePlate;
         private RectTransform barRoot;
+        private RectTransform actionBarRect; // baris NEXT UNIT/OVERWATCH/END TURN: lebar acuan dock
         private RectTransform content;
         private ScrollRect scroll;
         private Text passiveText;
@@ -89,6 +90,7 @@ namespace TurnBasedTactics.UI
             font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             Transform parent = transform.Find("SafeArea");
             BuildBar(parent != null ? parent : transform);
+            actionBarRect = (parent != null ? parent : transform).Find("ActionBar") as RectTransform;
             BuildTargetPanel(parent != null ? parent : transform);
 
             if (actionSystem != null)
@@ -283,6 +285,13 @@ namespace TurnBasedTactics.UI
             // Lebar konten = jumlah tombol aktif (HorizontalLayoutGroup menyusun posisinya). Bar ikut menyempit
             // (anchor kanan) agar dock tidak punya ruang kosong; bila lebih lebar dari barSize.x → bisa digeser.
             float contentWidth = shown > 0 ? shown * buttonSize.x + (shown - 1) * buttonGap : 0f;
+            // Baris skill minimal selebar baris aksi di bawahnya: bila skill sedikit (1-2), tombol MELEBAR mengisi
+            // baris (childForceExpandWidth) sehingga dock tidak punya celah kosong di kiri atas.
+            float rowWidth = actionBarRect != null ? actionBarRect.rect.width : 0f;
+            if (shown > 0 && rowWidth > contentWidth && rowWidth <= barSize.x)
+            {
+                contentWidth = rowWidth;
+            }
             content.sizeDelta = new Vector2(contentWidth, buttonSize.y);
             bool overflow = contentWidth > barSize.x;
             scroll.horizontal = overflow;
@@ -419,9 +428,9 @@ namespace TurnBasedTactics.UI
             HorizontalLayoutGroup row = content.gameObject.AddComponent<HorizontalLayoutGroup>();
             row.spacing = buttonGap;
             row.childAlignment = TextAnchor.MiddleRight;
-            row.childControlWidth = false;
+            row.childControlWidth = true;       // lebar tombol = sisa baris dibagi rata (min. buttonSize.x via LayoutElement)
             row.childControlHeight = false;
-            row.childForceExpandWidth = false;
+            row.childForceExpandWidth = true;
             row.childForceExpandHeight = false;
 
             for (int i = 0; i < maxButtons; i++)
@@ -432,6 +441,10 @@ namespace TurnBasedTactics.UI
                 Button button = rect.gameObject.AddComponent<Button>();
                 button.targetGraphic = image;
                 button.onClick.AddListener(() => OnSkillPressed(index));
+                LayoutElement element = rect.gameObject.AddComponent<LayoutElement>();
+                element.minWidth = buttonSize.x;
+                element.preferredWidth = buttonSize.x;
+                element.flexibleWidth = 1f;
                 // Tahap 16: tekan-lama = info skill (klik dibatalkan bila tooltip muncul).
                 rect.gameObject.AddComponent<LongPressTooltip>().SetProvider(() => DescribeSkill(index));
                 Text label = NewText("Label", rect, 26, TextAnchor.MiddleCenter);

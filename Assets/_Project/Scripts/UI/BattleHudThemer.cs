@@ -158,6 +158,8 @@ namespace TurnBasedTactics.UI
                 return;
             }
 
+            StretchItemBar();
+
             GameObject go = new GameObject("ActionDock", typeof(RectTransform)) { layer = gameObject.layer };
             dock = (RectTransform)go.transform;
             dock.SetParent(safeArea, false);
@@ -173,6 +175,42 @@ namespace TurnBasedTactics.UI
             // Menghalangi tap tembus ke peta di sela-sela tombol (mencegah gerak tak sengaja).
             image.raycastTarget = true;
             TacticalTheme.StylePanel(image, TacticalTheme.FrameDim, true);
+            dockDirty = true;
+        }
+
+        /// <summary>
+        /// Polesan akhir: bar item (GRENADE/MEDKIT) selebar baris aksi di bawahnya. HorizontalLayoutGroup membagi lebar
+        /// rata ke tombol yang AKTIF (1 atau 2 slot), jadi tidak ada celah kosong di kiri dock. Layout hanya dihitung
+        /// ulang saat tombol aktif/nonaktif berubah.
+        /// </summary>
+        private void StretchItemBar()
+        {
+            if (itemBar == null || itemBar.GetComponent<HorizontalLayoutGroup>() != null)
+            {
+                return;
+            }
+
+            const float gap = 16f;
+            itemBar.sizeDelta = new Vector2(actionBar.sizeDelta.x, itemBar.sizeDelta.y);
+            HorizontalLayoutGroup row = itemBar.gameObject.AddComponent<HorizontalLayoutGroup>();
+            row.spacing = gap;
+            row.childAlignment = TextAnchor.LowerRight;
+            row.childControlWidth = true;
+            row.childControlHeight = false;
+            row.childForceExpandWidth = true;
+            row.childForceExpandHeight = false;
+            for (int i = 0; i < itemBar.childCount; i++)
+            {
+                if (itemBar.GetChild(i).GetComponent<Button>() == null)
+                {
+                    continue;
+                }
+
+                LayoutElement element = itemBar.GetChild(i).gameObject.AddComponent<LayoutElement>();
+                element.minWidth = 160f;
+                element.flexibleWidth = 1f;
+            }
+
             dockDirty = true;
         }
 
