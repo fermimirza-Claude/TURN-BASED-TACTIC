@@ -1,0 +1,5 @@
+<!-- Tahap 19: Managed Stripping Medium. Kode game dijaga utuh; hanya library engine/.NET yang dipangkas. -->
+<linker>
+  <assembly fullname="Assembly-CSharp" preserve="all"/>
+  <assembly fullname="UnityEngine.UI" preserve="all"/>
+</linker>
